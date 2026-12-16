@@ -162,6 +162,23 @@ final class FoodDraftAutosaveTests: XCTestCase {
         await fulfillment(of: [saved], timeout: 2)
     }
 
+    func testDiscardAllRemovesDraftArchiveAndPhotoBytesFromDisk() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("drafts.plist")
+        let store = FoodEntryDraftStore(url: url)
+        try store.save(draft(food: "Unsaved dinner"), for: .new, active: true)
+        try store.save(draft(food: "Unsaved edit"), for: .edit(UUID()), active: false)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        try store.discardAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertNil(try store.draft(for: .new))
+        XCTAssertNil(try store.activeDraftKey())
+        // Idempotent when the archive file is already absent.
+        XCTAssertNoThrow(try store.discardAll())
+    }
+
     @MainActor
     private func waitPastCancelledSave() async {
         let elapsed = expectation(description: "Pending write deadline passed")

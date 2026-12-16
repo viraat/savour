@@ -433,24 +433,31 @@ struct FoodLogCSVIdentities {
 
     init<S: Sequence>(existingRows: S) where S.Element == [String] {
         for row in existingRows {
+            guard row.count >= 13 else { continue }
             insert(row, entryID: UUID(uuidString: row[10]), isLegacyFormat: false)
         }
     }
 
     func contains(_ fields: [String], entryID: UUID?, isLegacyFormat: Bool) -> Bool {
-        (entryID.map { ids.contains($0) } ?? false)
-            || (isLegacyFormat ? legacyRows.contains(Array(fields.prefix(10)))
-                : extendedRows.contains(Self.extendedIdentity(fields)))
+        if let entryID, ids.contains(entryID) { return true }
+        if isLegacyFormat {
+            return legacyRows.contains(Array(fields.prefix(10)))
+        }
+        guard let extended = Self.extendedIdentity(fields) else { return false }
+        return extendedRows.contains(extended)
     }
 
     mutating func insert(_ fields: [String], entryID: UUID?, isLegacyFormat: Bool) {
         if let entryID { ids.insert(entryID) }
         legacyRows.insert(Array(fields.prefix(10)))
-        if !isLegacyFormat { extendedRows.insert(Self.extendedIdentity(fields)) }
+        if !isLegacyFormat, let extended = Self.extendedIdentity(fields) {
+            extendedRows.insert(extended)
+        }
     }
 
-    private static func extendedIdentity(_ fields: [String]) -> [String] {
-        Array(fields.prefix(10)) + [fields[11], fields[12]]
+    private static func extendedIdentity(_ fields: [String]) -> [String]? {
+        guard fields.count >= 13 else { return nil }
+        return Array(fields.prefix(10)) + [fields[11], fields[12]]
     }
 }
 

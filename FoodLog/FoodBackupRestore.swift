@@ -54,6 +54,7 @@ enum SavourBackupRestorer {
         let context = worker(coordinator)
         return try await context.perform {
             defer { context.reset() }
+            try Task.checkCancellation()
             let directory = temporaryRoot.appendingPathComponent("SavourBackupRestore-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
@@ -64,13 +65,17 @@ enum SavourBackupRestorer {
             let source = directory.appendingPathComponent("source.zip")
             let fileSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard fileSize >= 0, UInt64(fileSize) <= maximumArchiveBytes else { throw invalid("the archive is too large") }
+            try Task.checkCancellation()
             try FileManager.default.copyItem(at: url, to: source)
             try SavourBackupExporter.protect(source)
             guard UInt64(try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= maximumArchiveBytes else {
                 throw invalid("the archive is too large")
             }
+            try Task.checkCancellation()
             let manifest = try readArchive(source, into: directory, model: coordinator.managedObjectModel)
+            try Task.checkCancellation()
             let plan = try makePlan(manifest, in: context)
+            try Task.checkCancellation()
             let result = SavourRestorePreview(fileName: url.lastPathComponent, manifest: manifest,
                                               directory: directory, counts: plan.counts)
             succeeded = true
@@ -84,22 +89,27 @@ enum SavourBackupRestorer {
         return try await context.perform {
             defer { context.reset() }
             do {
+                try Task.checkCancellation()
                 // Revalidate staged bytes and recheck the live journal, rather
                 // than applying a potentially stale preview plan.
                 let manifest = try readArchive(preview.directory.appendingPathComponent("source.zip"),
                                                into: preview.directory, model: coordinator.managedObjectModel)
+                try Task.checkCancellation()
                 let plan = try makePlan(manifest, in: context)
                 var objects: [String: NSManagedObject] = [:]
                 for record in plan.records {
+                    try Task.checkCancellation()
                     objects[record.object.objectID] = NSEntityDescription.insertNewObject(forEntityName: record.entity, into: context)
                 }
                 for record in plan.records {
+                    try Task.checkCancellation()
                     guard let object = objects[record.object.objectID] else { throw invalid("an object is missing") }
                     for (key, value) in record.object.attributes {
                         object.setValue(try rawValue(value, directory: preview.directory), forKey: key)
                     }
                 }
                 for record in plan.records {
+                    try Task.checkCancellation()
                     guard let object = objects[record.object.objectID] else { throw invalid("an object is missing") }
                     for (key, refs) in record.object.relationships {
                         let related = try refs.map { ref -> NSManagedObject in
@@ -113,6 +123,7 @@ enum SavourBackupRestorer {
                     }
                     try object.validateForInsert()
                 }
+                try Task.checkCancellation()
                 // A single Core Data transaction. A failure rolls back the
                 // entire import, including photos and companion relationships.
                 if context.hasChanges { try context.save() }
@@ -138,6 +149,7 @@ enum SavourBackupRestorer {
         var total: UInt64 = 0
         var entryCount = 0
         for entry in archive {
+            try Task.checkCancellation()
             entryCount += 1
             guard entryCount <= maximumObjects + 100, safePath(entry.path), entry.type != .symlink,
                   files[entry.path] == nil else { throw invalid("the archive contains an unsafe or duplicate path") }
@@ -169,6 +181,7 @@ enum SavourBackupRestorer {
             }
         }
         for binary in binaries.values {
+            try Task.checkCancellation()
             let path = root + binary.path
             guard let entry = files[path], entry.type == .file, entry.uncompressedSize == UInt64(binary.byteCount) else {
                 throw invalid("a photo or attachment is missing or has the wrong size")
@@ -180,6 +193,7 @@ enum SavourBackupRestorer {
             try SavourBackupExporter.write(bytes, to: directory.appendingPathComponent(binary.sha256 + ".blob"))
         }
         for (path, entry) in files where entry.type != .directory && !expected.contains(path) {
+            try Task.checkCancellation()
             throw invalid("the archive contains an unexpected file")
         }
         return manifest
@@ -197,6 +211,7 @@ enum SavourBackupRestorer {
         guard entry.uncompressedSize <= UInt64(maximum) else { throw invalid("an archive item is too large") }
         var bytes = Data()
         let crc = try archive.extract(entry, bufferSize: 64 * 1_024) { chunk in
+            try Task.checkCancellation()
             guard chunk.count <= maximum - bytes.count else { throw invalid("an archive item exceeds its size limit") }
             bytes.append(chunk)
         }
@@ -251,6 +266,7 @@ enum SavourBackupRestorer {
             }
             var records: [SavourBackupManifest.Object] = []
             for object in entity.objects {
+                try Task.checkCancellation()
                 guard !object.objectID.isEmpty, allRecords[object.objectID] == nil,
                       Set(object.attributes.keys) == Set(entity.attributes.keys),
                       Set(object.relationships.keys) == Set(entity.relationships.keys) else { throw invalid("an object is duplicated or incomplete") }
@@ -277,6 +293,7 @@ enum SavourBackupRestorer {
                                   relationships: entity.relationships, objects: records))
         }
         for (id, (name, record)) in allRecords {
+            try Task.checkCancellation()
             for (key, refs) in record.relationships {
                 guard let relation = model.entitiesByName[name]?.relationshipsByName[key] else { throw invalid("a relationship is unknown") }
                 for ref in refs {
@@ -356,11 +373,15 @@ enum SavourBackupRestorer {
         let incoming = manifest.entities.flatMap { entity in entity.objects.map { Record(entity: entity.name, object: $0) } }
         var signatures = [String: Int]()
         let model = try required(context.persistentStoreCoordinator?.managedObjectModel)
-        for group in groups(existing) { signatures[try signature(group, model: model), default: 0] += 1 }
+        for group in groups(existing) {
+            try Task.checkCancellation()
+            signatures[try signature(group, model: model), default: 0] += 1
+        }
         let existingIDs = Set(existing.compactMap(identity))
         var records: [Record] = []
         var counts = SavourRestoreCounts()
         for group in groups(incoming) {
+            try Task.checkCancellation()
             let hash = try signature(group, model: model)
             if signatures[hash, default: 0] > 0 {
                 signatures[hash, default: 0] -= 1

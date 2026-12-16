@@ -59,6 +59,15 @@ final class FoodCSVPerformanceTests: XCTestCase {
         XCTAssertTrue(identities.contains(Array(differentPeople.prefix(10)), entryID: nil, isLegacyFormat: true))
     }
 
+    func testShortExistingRowsDoNotCrashIdentitiesInitializationOrLookup() {
+        let valid = row(food: "Valid meal", id: UUID())
+        var identities = FoodLogCSVIdentities(existingRows: [[], ["short"], Array(valid.prefix(10)), valid])
+        XCTAssertTrue(identities.contains(valid, entryID: nil, isLegacyFormat: false))
+        XCTAssertFalse(identities.contains(["short"], entryID: nil, isLegacyFormat: false))
+        identities.insert(["short"], entryID: nil, isLegacyFormat: false)
+        XCTAssertFalse(identities.contains(["short"], entryID: nil, isLegacyFormat: false))
+    }
+
     func testReusedFormattersPreserveValidationErrors() throws {
         let formatters = FoodLogCSVDateFormatters(timeZone: TimeZone(secondsFromGMT: 0)!)
         let original = row()

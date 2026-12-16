@@ -26,6 +26,67 @@ struct ContentView: View {
     }
 }
 
+struct StoreLoadErrorView: View {
+    @AppStorage("foodLogAppearance") private var appearance = 0
+    @AppStorage(FoodAccentOption.settingKey) private var accentValue = FoodAccentOption.teal.rawValue
+    let error: Error
+    let onRetry: () -> Void
+
+    private var preferredScheme: ColorScheme? {
+        switch appearance {
+        case 1: return .light
+        case 2: return .dark
+        default: return nil
+        }
+    }
+
+    private var accentColor: Color {
+        FoodAccentOption(rawValue: accentValue)?.color ?? FoodAccentOption.teal.color
+    }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Spacer()
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(FoodTheme.destructive)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 8) {
+                Text("Unable to open your journal")
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .foregroundStyle(FoodTheme.ink)
+                    .multilineTextAlignment(.center)
+                Text("Savour could not load its local database. Your saved data was not erased. Check that your device has free storage, then try again or restart Savour.")
+                    .font(.system(.body, design: .rounded))
+                    .foregroundStyle(FoodTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+            }
+
+            Text(error.localizedDescription)
+                .font(.system(.caption, design: .rounded))
+                .foregroundStyle(FoodTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .foodPanel(cornerRadius: 14)
+
+            Button("Try again", action: onRetry)
+                .font(.system(.body, design: .rounded).weight(.semibold))
+                .foodPrimaryActionStyle()
+                .accessibilityIdentifier("store-load-retry")
+
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(FoodTheme.background.ignoresSafeArea())
+        .preferredColorScheme(preferredScheme)
+        .tint(accentColor)
+        .environment(\.foodAccentColor, accentColor)
+    }
+}
+
 enum FoodTab: String, CaseIterable {
     case journal = "Journal"
     case fasts = "Fasts"

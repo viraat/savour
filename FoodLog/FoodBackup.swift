@@ -147,8 +147,9 @@ enum SavourBackupExporter {
         // not unfinished entries or an unsaved edit.
         return try await context.perform {
             defer { context.reset() }
+            try Task.checkCancellation()
             if !coordinator.persistentStores.isEmpty,
-               coordinator.persistentStores.allSatisfy({ $0.type == NSSQLiteStoreType }) {
+               coordinator.persistentStores.allSatisfy({ $0.type == NSSQLiteStoreType && $0.url?.path != "/dev/null" }) {
                 try context.setQueryGenerationFrom(.current)
             }
             return try makeArchive(in: context, temporaryRoot: temporaryRoot,
@@ -166,6 +167,7 @@ enum SavourBackupExporter {
         let payload = directory.appendingPathComponent(format, isDirectory: true)
         try manager.createDirectory(at: payload, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let manifest = try snapshot(in: context, payload: payload, appVersion: appVersion, appBuild: appBuild, includingSavedFasts: false)
+        try Task.checkCancellation()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
@@ -175,8 +177,10 @@ enum SavourBackupExporter {
             if case let .binary(blob) = value { result[blob.path] = blob.byteCount }
         }
         guard UInt64(encoded.count) + blobSizes.values.reduce(0, { $0 + UInt64($1) }) <= SavourBackupLimits.archiveBytes else { throw SavourBackupError.tooLarge }
+        try Task.checkCancellation()
         try write(encoded, to: payload.appendingPathComponent("manifest.json"))
 
+        try Task.checkCancellation()
         let output = directory.appendingPathComponent("\(format)-\(UUID().uuidString).zip")
         var coordinationError: NSError?
         var copyError: Error?
@@ -184,12 +188,14 @@ enum SavourBackupExporter {
         // because the system's archive snapshot is temporary.
         NSFileCoordinator().coordinate(readingItemAt: payload, options: .forUploading, error: &coordinationError) { archive in
             do {
+                try Task.checkCancellation()
                 try manager.copyItem(at: archive, to: output)
                 try protect(output)
             } catch { copyError = error }
         }
         if let error = coordinationError { throw error }
         if let error = copyError { throw error }
+        try Task.checkCancellation()
         guard manager.fileExists(atPath: output.path) else { throw SavourBackupError.archiveUnavailable }
         guard UInt64(try output.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= SavourBackupLimits.archiveBytes else { throw SavourBackupError.tooLarge }
         try manager.removeItem(at: payload)
@@ -202,6 +208,7 @@ enum SavourBackupExporter {
         guard let model = context.persistentStoreCoordinator?.managedObjectModel else { throw SavourBackupError.missingCoordinator }
         var entities: [SavourBackupManifest.Entity] = []
         for entity in model.entities.sorted(by: { ($0.name ?? "") < ($1.name ?? "") }) {
+            try Task.checkCancellation()
             guard let name = entity.name else { continue }
             if name == "FastSession", !includingSavedFasts { continue }
             let attributes = entity.attributesByName.filter { !$0.value.isTransient }
@@ -214,6 +221,7 @@ enum SavourBackupExporter {
                 guard try context.count(for: request) + entities.reduce(0, { $0 + $1.objects.count }) <= SavourBackupLimits.objects else { throw SavourBackupError.tooLarge }
                 let objects = try context.fetch(request).sorted { reference($0) < reference($1) }
                 for object in objects {
+                    try Task.checkCancellation()
                     let record = try autoreleasepool { () throws -> SavourBackupManifest.Object in
                         var values: [String: SavourBackupValue] = [:]
                         for (key, attribute) in attributes {
@@ -250,6 +258,7 @@ enum SavourBackupExporter {
         let ids = Set(entities.flatMap { $0.objects.map(\.objectID) })
         for entity in entities {
             for object in entity.objects {
+                try Task.checkCancellation()
                 for (name, refs) in object.relationships where !refs.allSatisfy(ids.contains) {
                     throw SavourBackupError.invalidRelationship("\(entity.name).\(name)")
                 }

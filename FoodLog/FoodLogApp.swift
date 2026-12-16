@@ -3,7 +3,7 @@ import UIKit
 
 @main
 struct FoodLogApp: App {
-    private let persistence: PersistenceController
+    @ObservedObject private var persistence: PersistenceController
     @StateObject private var reminder = FoodDailyReminder.shared
     @StateObject private var cloudSync = FoodCloudSyncMonitor.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -141,35 +141,41 @@ struct FoodLogApp: App {
                     try? context.save()
                 }
             }
-            persistence = testPersistence
+            _persistence = ObservedObject(wrappedValue: testPersistence)
             return
         }
 #endif
-        persistence = PersistenceController.shared
+        _persistence = ObservedObject(wrappedValue: PersistenceController.shared)
     }
 
     var body: some Scene {
         WindowGroup {
-            AppLockView {
-                ContentView()
-            }
-            .environment(\.managedObjectContext, persistence.container.viewContext)
-            .task {
-                cloudSync.observe(persistence.container, enabled: persistence.syncEnabled)
-                if persistence.syncEnabled { UIApplication.shared.registerForRemoteNotifications() }
-                await cloudSync.refreshAccount()
-                await reminder.refresh()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                Task { await FoodPhotoThumbnailCache.shared.removeAll() }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
-                    Task { await reminder.refresh(); await cloudSync.refreshAccount() }
+            if let loadError = persistence.loadError {
+                StoreLoadErrorView(error: loadError) {
+                    persistence.retryLoad()
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                if scenePhase == .active { Task { await reminder.refresh() } }
+            } else {
+                AppLockView {
+                    ContentView()
+                }
+                .environment(\.managedObjectContext, persistence.container.viewContext)
+                .task {
+                    cloudSync.observe(persistence.container, enabled: persistence.syncEnabled)
+                    if persistence.syncEnabled { UIApplication.shared.registerForRemoteNotifications() }
+                    await cloudSync.refreshAccount()
+                    await reminder.refresh()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    Task { await FoodPhotoThumbnailCache.shared.removeAll() }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        Task { await reminder.refresh(); await cloudSync.refreshAccount() }
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    if scenePhase == .active { Task { await reminder.refresh() } }
+                }
             }
         }
     }

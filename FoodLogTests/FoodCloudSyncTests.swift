@@ -315,4 +315,22 @@ final class FoodCloudSyncTests: XCTestCase {
         XCTAssertEqual(try container.viewContext.count(for: NSFetchRequest<NSManagedObject>(entityName: "FoodEntry")), 1)
         remote.performAndWait { remote.reset() }
     }
+
+    func testCoalesceTurnsInspectedObjectsBackIntoFaultsAfterRepair() throws {
+        try fixture { context in
+            let id = UUID(), photo = Data(repeating: 7, count: 64_000)
+            let a = meal(context, id: id, photo: photo)
+            let b = meal(context, id: id, photo: photo)
+            let conflictID = UUID()
+            let c = meal(context, id: conflictID, note: "One", photo: photo)
+            let d = meal(context, id: conflictID, note: "Two", photo: photo)
+            try context.save()
+            let names = [a.objectID: "record-a", b.objectID: "record-b",
+                         c.objectID: "record-c", d.objectID: "record-d"]
+            XCTAssertEqual(try FoodCloudDuplicateRepair.coalesceIdenticalEntries(in: context) { names[$0] }, 1)
+            XCTAssertTrue(a.isFault)
+            XCTAssertTrue(c.isFault)
+            XCTAssertTrue(d.isFault)
+        }
+    }
 }

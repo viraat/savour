@@ -163,11 +163,15 @@ final class FoodCloudHistoryMerger {
     private let viewContext: NSManagedObjectContext
     private weak var cloudContainer: NSPersistentCloudKitContainer?
     private let startedAt = Date()
+    private let debounceInterval: TimeInterval
+    private let scheduleLock = NSLock()
+    private var pendingWork: DispatchWorkItem?
     private var token: NSPersistentHistoryToken?
     private var observation: NSObjectProtocol?
     private var exportObservation: NSObjectProtocol?
 
-    init(container: NSPersistentCloudKitContainer) {
+    init(container: NSPersistentCloudKitContainer, debounceInterval: TimeInterval = 0.25) {
+        self.debounceInterval = debounceInterval
         cloudContainer = container
         viewContext = container.viewContext
         worker = container.newBackgroundContext()
@@ -176,7 +180,7 @@ final class FoodCloudHistoryMerger {
         observation = NotificationCenter.default.addObserver(
             forName: .NSPersistentStoreRemoteChange,
             object: container.persistentStoreCoordinator, queue: nil
-        ) { [weak self] _ in self?.processChanges() }
+        ) { [weak self] _ in self?.scheduleProcessChanges() }
         exportObservation = NotificationCenter.default.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification,
             object: container, queue: nil
@@ -185,19 +189,46 @@ final class FoodCloudHistoryMerger {
                 as? NSPersistentCloudKitContainer.Event,
                   event.type == .export, event.endDate != nil, event.succeeded else { return }
             // A local copy may not have a stable CloudKit record ID until export.
-            self?.processChanges()
+            self?.scheduleProcessChanges()
         }
     }
 
     deinit {
+        scheduleLock.lock()
+        pendingWork?.cancel()
+        pendingWork = nil
+        scheduleLock.unlock()
         if let observation { NotificationCenter.default.removeObserver(observation) }
         if let exportObservation { NotificationCenter.default.removeObserver(exportObservation) }
     }
 
+    private func scheduleProcessChanges() {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.scheduleLock.lock()
+            self.pendingWork = nil
+            self.scheduleLock.unlock()
+            self.processChanges()
+        }
+        scheduleLock.lock()
+        pendingWork?.cancel()
+        pendingWork = work
+        scheduleLock.unlock()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + debounceInterval, execute: work)
+    }
+
     func processChanges(completion: (() -> Void)? = nil) {
+        scheduleLock.lock()
+        pendingWork?.cancel()
+        pendingWork = nil
+        scheduleLock.unlock()
+
         worker.perform { [weak self] in
             guard let self else { return }
-            defer { if let completion { self.viewContext.perform(completion) } }
+            defer {
+                self.worker.reset()
+                if let completion { self.viewContext.perform(completion) }
+            }
             do {
                 let request = self.token.map { NSPersistentHistoryChangeRequest.fetchHistory(after: $0) }
                     ?? NSPersistentHistoryChangeRequest.fetchHistory(after: self.startedAt)
@@ -206,18 +237,22 @@ final class FoodCloudHistoryMerger {
                 let transactions = result?.result as? [NSPersistentHistoryTransaction] ?? []
                 let changes = transactions.filter { $0.author != FoodCloudSyncConfiguration.transactionAuthor }
                     .map { $0.objectIDNotification().userInfo ?? [:] }
-                self.viewContext.perform { [weak self] in
-                    guard let self else { return }
-                    for info in changes {
-                        NSManagedObjectContext.mergeChanges(fromRemoteContextSave: info, into: [self.viewContext])
+                if !changes.isEmpty {
+                    self.viewContext.perform { [weak self] in
+                        guard let self else { return }
+                        for info in changes {
+                            NSManagedObjectContext.mergeChanges(fromRemoteContextSave: info, into: [self.viewContext])
+                        }
                     }
                 }
                 if let token = transactions.last?.token { self.token = token }
                 // Native mirroring doesn't support UUID uniqueness constraints.
                 // Coalesce only complete, identical graphs, never conflicting edits.
                 if let container = self.cloudContainer {
-                    try FoodCloudDuplicateRepair.coalesceIdenticalEntries(in: self.worker) {
-                        container.recordID(for: $0)?.recordName
+                    _ = try autoreleasepool {
+                        try FoodCloudDuplicateRepair.coalesceIdenticalEntries(in: self.worker) {
+                            container.recordID(for: $0)?.recordName
+                        }
                     }
                 }
             } catch {
@@ -251,17 +286,28 @@ enum FoodCloudDuplicateRepair {
         }
         var removed = 0
         for ids in grouped.values where ids.count > 1 {
-            let named = ids.compactMap { id in recordName(id).map { (id, $0) } }
-            guard named.count == ids.count else { continue }
-            let objects = try named.sorted { $0.1 < $1.1 }.map { try context.existingObject(with: $0.0) }
-            guard let keeper = objects.first, complete(keeper) else { continue }
-            for candidate in objects.dropFirst() where complete(candidate) && identical(keeper, candidate) {
-                // Independent CSV imports assign different creation times for
-                // the same exported UUID. Retain the earliest known timestamp.
-                let dates = [keeper, candidate].compactMap { $0.value(forKey: "createdAt") as? Date }
-                if let firstCreated = dates.min() { keeper.setValue(firstCreated, forKey: "createdAt") }
-                context.delete(candidate)
-                removed += 1
+            try autoreleasepool {
+                let named = ids.compactMap { id in recordName(id).map { (id, $0) } }
+                guard named.count == ids.count else { return }
+                let objects = try named.sorted { $0.1 < $1.1 }.map { try context.existingObject(with: $0.0) }
+                var groupChanged = false
+                if let keeper = objects.first, complete(keeper) {
+                    for candidate in objects.dropFirst() where complete(candidate) && identical(keeper, candidate) {
+                        // Independent CSV imports assign different creation times for
+                        // the same exported UUID. Retain the earliest known timestamp.
+                        let dates = [keeper, candidate].compactMap { $0.value(forKey: "createdAt") as? Date }
+                        if let firstCreated = dates.min() { keeper.setValue(firstCreated, forKey: "createdAt") }
+                        context.delete(candidate)
+                        removed += 1
+                        groupChanged = true
+                    }
+                }
+                if groupChanged, context.hasChanges {
+                    try context.save()
+                }
+                for object in objects where !object.isDeleted && object.managedObjectContext != nil && !object.hasChanges {
+                    context.refresh(object, mergeChanges: false)
+                }
             }
         }
         if context.hasChanges { try context.save() }
@@ -283,8 +329,21 @@ enum FoodCloudDuplicateRepair {
         return linked.allSatisfy { $0.value(forKey: "id") != nil && $0.value(forKey: "name") != nil }
     }
 
-    private static func sameAttributes(_ lhs: NSManagedObject, _ rhs: NSManagedObject, ignoring: Set<String> = []) -> Bool {
-        lhs.entity.attributesByName.keys.filter { !ignoring.contains($0) }.allSatisfy { key in
+    private static func sameAttributes(_ lhs: NSManagedObject, _ rhs: NSManagedObject,
+                                       ignoring: Set<String> = [],
+                                       binaryOnly: Bool? = nil) -> Bool {
+        let attributes = lhs.entity.attributesByName.filter { key, description in
+            guard !ignoring.contains(key) else { return false }
+            guard let binaryOnly else { return true }
+            return (description.attributeType == .binaryDataAttributeType) == binaryOnly
+        }
+        let orderedKeys = attributes.keys.sorted { lhsKey, rhsKey in
+            let lhsBinary = attributes[lhsKey]?.attributeType == .binaryDataAttributeType
+            let rhsBinary = attributes[rhsKey]?.attributeType == .binaryDataAttributeType
+            if lhsBinary != rhsBinary { return !lhsBinary }
+            return lhsKey < rhsKey
+        }
+        return orderedKeys.allSatisfy { key in
             let a = lhs.value(forKey: key) as? NSObject
             let b = rhs.value(forKey: key) as? NSObject
             return a == b
@@ -292,8 +351,9 @@ enum FoodCloudDuplicateRepair {
     }
 
     private static func identical(_ lhs: NSManagedObject, _ rhs: NSManagedObject) -> Bool {
-        guard sameAttributes(lhs, rhs, ignoring: ["createdAt"]) else { return false }
+        guard sameAttributes(lhs, rhs, ignoring: ["createdAt"], binaryOnly: false) else { return false }
         let a = companions(lhs), b = companions(rhs)
-        return a.count == b.count && zip(a, b).allSatisfy { sameAttributes($0.0, $0.1) }
+        guard a.count == b.count && zip(a, b).allSatisfy({ sameAttributes($0.0, $0.1) }) else { return false }
+        return sameAttributes(lhs, rhs, ignoring: ["createdAt"], binaryOnly: true)
     }
 }

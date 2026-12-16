@@ -3,6 +3,16 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
+private struct EditableFoodItem: Identifiable, Equatable {
+    let id: UUID
+    let text: String
+
+    init(id: UUID = UUID(), text: String) {
+        self.id = id
+        self.text = text
+    }
+}
+
 private struct ReusablePlace: Identifiable {
     let place: String
     let city: String
@@ -47,7 +57,7 @@ struct FoodEntryEditor: View {
     let draftKey: FoodEntryDraftKey
     private let baselineDraft: FoodEntryDraft
 
-    @State private var foodItems: [String]
+    @State private var foodItems: [EditableFoodItem]
     @State private var foodQuery = ""
     @State private var date: Date
     @State private var timeSelection: FoodEntryTimeSelection
@@ -67,6 +77,7 @@ struct FoodEntryEditor: View {
     @State private var showingCamera = false
     @State private var isLoadingPhoto = false
     @State private var photoMessage: String?
+    @State private var cameraPhotoTask: Task<Void, Never>?
     @State private var confirmDelete = false
     @State private var confirmCloseDraft = false
     @State private var detailsExpanded: Bool
@@ -124,7 +135,7 @@ struct FoodEntryEditor: View {
         let initial = restored ?? baseline
         _timeSelection = State(initialValue: FoodEntryTimeSelection(isNewEntry: entry == nil && key == .new,
                                                                    hasRestoredDraft: restored != nil))
-        _foodItems = State(initialValue: FoodItemParser.items(in: initial.food))
+        _foodItems = State(initialValue: FoodItemParser.items(in: initial.food).map { EditableFoodItem(text: $0) })
         _date = State(initialValue: initial.date)
         _mealType = State(initialValue: initial.mealType)
         _place = State(initialValue: initial.place)
@@ -171,9 +182,13 @@ struct FoodEntryEditor: View {
         )
     }
 
+    private var foodItemTexts: [String] {
+        foodItems.map(\.text)
+    }
+
     /// Stored food text: the added items plus anything still being typed.
     private var food: String {
-        FoodItemList.joined(foodItems + [foodQuery])
+        FoodItemList.joined(foodItemTexts + [foodQuery])
     }
 
     private var canSave: Bool {
@@ -195,7 +210,7 @@ struct FoodEntryEditor: View {
 
     private var suggestions: [String] {
         history.suggestions.suggestions(mealType: mealType,
-                                        currentFood: FoodItemList.suggestionInput(items: foodItems, query: foodQuery))
+                                        currentFood: FoodItemList.suggestionInput(items: foodItemTexts, query: foodQuery))
     }
 
     private var frequentPeople: [String] {
@@ -394,6 +409,8 @@ struct FoodEntryEditor: View {
         }
         .onDisappear {
             draftAutosaver.cancel()
+            cameraPhotoTask?.cancel()
+            cameraPhotoTask = nil
             locationSearch.stop()
             if !finished, !closedByUser, !didSaveEntry {
                 _ = persistDraft(draftSnapshot, active: true)
@@ -407,8 +424,25 @@ struct FoodEntryEditor: View {
         }
         .fullScreenCover(isPresented: $showingCamera) {
             CameraPicker(isPresented: $showingCamera) { image in
-                photoData = PhotoProcessor.prepare(image)
-                photoMessage = photoData == nil ? "The photo could not be processed." : nil
+                selectedPhotoItem = nil
+                cameraPhotoTask?.cancel()
+                isLoadingPhoto = true
+                photoMessage = nil
+                cameraPhotoTask = Task {
+                    defer {
+                        if !Task.isCancelled {
+                            isLoadingPhoto = false
+                            cameraPhotoTask = nil
+                        }
+                    }
+                    let prepared = await PhotoProcessor.prepareAsync(image)
+                    guard !Task.isCancelled else { return }
+                    if let prepared {
+                        photoData = prepared
+                    } else {
+                        photoMessage = "The photo could not be processed."
+                    }
+                }
             }
             .ignoresSafeArea()
         }
@@ -440,7 +474,7 @@ struct FoodEntryEditor: View {
             VStack(alignment: .leading, spacing: 12) {
                 if !foodItems.isEmpty {
                     FoodItemFlowLayout(spacing: 8) {
-                        ForEach(foodItems, id: \.self) { item in
+                        ForEach(foodItems) { item in
                             foodItemChip(item)
                         }
                     }
@@ -459,7 +493,7 @@ struct FoodEntryEditor: View {
                         // A typed or pasted comma or Return completes the item before it.
                         let split = FoodItemList.splitTyped(typed)
                         guard !split.complete.isEmpty || split.remainder != typed else { return }
-                        foodItems = FoodItemList.adding(split.complete, to: foodItems)
+                        appendFoodItems(split.complete)
                         foodQuery = split.remainder
                     }
 
@@ -499,12 +533,12 @@ struct FoodEntryEditor: View {
         }
     }
 
-    private func foodItemChip(_ item: String) -> some View {
+    private func foodItemChip(_ item: EditableFoodItem) -> some View {
         Button {
             removeFoodItem(item)
         } label: {
             HStack(spacing: 6) {
-                Text(item)
+                Text(item.text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "xmark")
@@ -522,25 +556,34 @@ struct FoodEntryEditor: View {
             Button("Edit", systemImage: "pencil") { editFoodItem(item) }
             Button("Remove", systemImage: "xmark", role: .destructive) { removeFoodItem(item) }
         }
-        .accessibilityLabel("\(item), added")
+        .accessibilityLabel("\(item.text), added")
         .accessibilityHint("Removes this item")
         .accessibilityAction(named: "Edit") { editFoodItem(item) }
     }
 
+    private func appendFoodItems(_ newItems: [String]) {
+        let existingCount = foodItems.count
+        let updated = FoodItemList.adding(newItems, to: foodItemTexts)
+        if updated.count > existingCount {
+            foodItems.append(contentsOf: updated.dropFirst(existingCount).map { EditableFoodItem(text: $0) })
+        }
+    }
+
     private func applyFoodSuggestion(_ suggestion: String) {
-        foodItems = FoodItemList.adding([suggestion], to: foodItems)
+        appendFoodItems([suggestion])
         foodQuery = ""
         focusedField = .food
     }
 
-    private func removeFoodItem(_ item: String) {
-        foodItems.removeAll { $0 == item }
+    private func removeFoodItem(_ item: EditableFoodItem) {
+        foodItems.removeAll { $0.id == item.id }
     }
 
     /// Moves an item back into the field, keeping anything already typed.
-    private func editFoodItem(_ item: String) {
-        foodItems = FoodItemList.adding([foodQuery], to: foodItems.filter { $0 != item })
-        foodQuery = item
+    private func editFoodItem(_ item: EditableFoodItem) {
+        foodItems.removeAll { $0.id == item.id }
+        appendFoodItems([foodQuery])
+        foodQuery = item.text
         focusedField = .food
     }
 
@@ -686,30 +729,43 @@ struct FoodEntryEditor: View {
                         .frame(maxWidth: .infinity)
                 }
                 .foodSecondaryActionStyle()
-                .onChange(of: selectedPhotoItem) { _, item in
-                    guard let item else { return }
+                .task(id: selectedPhotoItem) {
+                    guard let item = selectedPhotoItem else { return }
+                    cameraPhotoTask?.cancel()
+                    cameraPhotoTask = nil
                     isLoadingPhoto = true
                     photoMessage = nil
-                    Task {
-                        do {
-                            guard let data = try await item.loadTransferable(type: Data.self),
-                                  let image = UIImage(data: data),
-                                  let prepared = PhotoProcessor.prepare(image)
-                            else {
+                    defer {
+                        if !Task.isCancelled { isLoadingPhoto = false }
+                    }
+                    do {
+                        guard let data = try await item.loadTransferable(type: Data.self) else {
+                            if !Task.isCancelled {
                                 photoMessage = "The selected photo could not be loaded."
-                                isLoadingPhoto = false
-                                return
                             }
+                            return
+                        }
+                        let prepared = await PhotoProcessor.prepareAsync(from: data)
+                        guard !Task.isCancelled else { return }
+                        if let prepared {
                             photoData = prepared
-                        } catch {
+                        } else {
                             photoMessage = "The selected photo could not be loaded."
                         }
-                        isLoadingPhoto = false
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if !Task.isCancelled {
+                            photoMessage = "The selected photo could not be loaded."
+                        }
                     }
                 }
 
                 if photoData != nil {
                     Button(role: .destructive) {
+                        cameraPhotoTask?.cancel()
+                        cameraPhotoTask = nil
+                        isLoadingPhoto = false
                         photoData = nil
                         selectedPhotoItem = nil
                     } label: {
@@ -1054,30 +1110,6 @@ struct FoodEntryEditor: View {
         selectedPlaceLabel = nil
     }
 
-    private func detailField(
-        icon: String,
-        title: String,
-        placeholder: String,
-        text: Binding<String>,
-        field: Field
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundColor(FoodTheme.secondaryText)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(.caption, design: .rounded).weight(.semibold))
-                    .foregroundColor(FoodTheme.secondaryText)
-                TextField(placeholder, text: text)
-                    .font(.system(.body, design: .rounded))
-                    .focused($focusedField, equals: field)
-            }
-        }
-        .padding(14)
-        .foodPanel(cornerRadius: 14)
-    }
-
     @discardableResult
     private func persistDraft(_ snapshot: FoodEntryDraft, active: Bool) -> Bool {
         draftAutosaver.cancel()
@@ -1206,6 +1238,30 @@ private enum PhotoProcessor {
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
         return resized.jpegData(compressionQuality: 0.82)
+    }
+
+    static func prepareAsync(from data: Data) async -> Data? {
+        let work = Task.detached(priority: .userInitiated) { () -> Data? in
+            guard !Task.isCancelled, let image = UIImage(data: data) else { return nil }
+            return prepare(image)
+        }
+        return await withTaskCancellationHandler {
+            await work.value
+        } onCancel: {
+            work.cancel()
+        }
+    }
+
+    static func prepareAsync(_ image: UIImage) async -> Data? {
+        let work = Task.detached(priority: .userInitiated) { () -> Data? in
+            guard !Task.isCancelled else { return nil }
+            return prepare(image)
+        }
+        return await withTaskCancellationHandler {
+            await work.value
+        } onCancel: {
+            work.cancel()
+        }
     }
 }
 

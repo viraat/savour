@@ -81,6 +81,7 @@ struct PatternsView: View {
     @State private var range: PatternRange = .week
     @State private var isBackfillingPlaces = false
     @State private var backfillMessage: String?
+    @State private var backfillTask: Task<Void, Never>?
     @State private var selectedDetail: PatternDetail?
     @State private var calendar = Calendar.current
     @StateObject private var contactPhotos = ContactsSearchModel(includesImages: true)
@@ -205,6 +206,7 @@ struct PatternsView: View {
     private var overnightEstimates: [OvernightFastEstimate] { history.overnightEstimates }
     private var daysRepresented: Int { history.daysRepresented }
     private var peopleCounts: [(String, Int)] { history.peopleCounts }
+    private var peopleNames: [String] { peopleCounts.map(\.0) }
     private var insights: PatternInsights { history.insights }
     private var dailyCounts: [(Date, Int)] { history.dailyCounts }
     private var mappedPlaces: [EatingPlacePoint] { history.mappedPlaces }
@@ -239,7 +241,14 @@ struct PatternsView: View {
         }
         .onAppear {
             historyCache.observe(context)
-            contactPhotos.loadIfAuthorized()
+            contactPhotos.loadIfAuthorized(for: peopleNames)
+        }
+        .onChange(of: peopleNames) { _, names in
+            contactPhotos.loadIfAuthorized(for: names)
+        }
+        .onDisappear {
+            backfillTask?.cancel()
+            backfillTask = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             calendar = .current
@@ -249,7 +258,10 @@ struct PatternsView: View {
             calendar = .current
             historyCache.invalidate()
         }
-        .sheet(item: $selectedDetail, content: detailSheet)
+        .sheet(item: $selectedDetail, onDismiss: {
+            backfillTask?.cancel()
+            backfillTask = nil
+        }, content: detailSheet)
     }
 
     @ViewBuilder
@@ -433,17 +445,33 @@ struct PatternsView: View {
     @MainActor
     private func backfillOlderPlaces() async {
         guard !isBackfillingPlaces else { return }
+        guard let coordinator = context.persistentStoreCoordinator else {
+            backfillMessage = "The journal store is unavailable."
+            return
+        }
+
+        let candidates: [(objectID: NSManagedObjectID, query: String)] = entriesWithoutCoordinates.compactMap { entry in
+            guard !entry.objectID.isTemporaryID, !entry.isDeleted else { return nil }
+            let query = entry.wrappedPlace.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return nil }
+            return (entry.objectID, query)
+        }
+        guard !candidates.isEmpty else { return }
+
         isBackfillingPlaces = true
         backfillMessage = nil
+        defer {
+            isBackfillingPlaces = false
+            backfillTask = nil
+        }
 
-        let candidates = entriesWithoutCoordinates
         var resolvedByQuery: [String: LocationSelection] = [:]
         var unresolvedQueries = Set<String>()
-        var updatedCount = 0
+        var updates: [(objectID: NSManagedObjectID, selection: LocationSelection)] = []
 
-        for entry in candidates {
-            let query = entry.wrappedPlace.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = query.lowercased()
+        for candidate in candidates {
+            if Task.isCancelled { return }
+            let key = candidate.query.lowercased()
             let selection: LocationSelection?
 
             if let cached = resolvedByQuery[key] {
@@ -451,7 +479,8 @@ struct PatternsView: View {
             } else if unresolvedQueries.contains(key) {
                 selection = nil
             } else {
-                selection = await PlaceCoordinateBackfill.resolve(query)
+                selection = await PlaceCoordinateBackfill.resolve(candidate.query)
+                if Task.isCancelled { return }
                 if let selection {
                     resolvedByQuery[key] = selection
                 } else {
@@ -459,16 +488,46 @@ struct PatternsView: View {
                 }
             }
 
-            guard let selection else { continue }
-            entry.placeCity = selection.city
-            entry.placeLatitude = selection.latitude
-            entry.placeLongitude = selection.longitude
-            entry.hasPlaceCoordinates = true
-            updatedCount += 1
+            if let selection {
+                updates.append((candidate.objectID, selection))
+            }
         }
 
+        guard !Task.isCancelled else { return }
+
+        let backgroundContext = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        backgroundContext.persistentStoreCoordinator = coordinator
+        backgroundContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+        backgroundContext.undoManager = nil
+
         do {
-            if context.hasChanges { try context.save() }
+            let updatedCount: Int = try await backgroundContext.perform {
+                defer { backgroundContext.reset() }
+                var count = 0
+                do {
+                    for update in updates {
+                        try Task.checkCancellation()
+                        guard let entry = try? backgroundContext.existingObject(with: update.objectID) as? FoodEntry,
+                              !entry.isDeleted,
+                              !entry.hasPlaceCoordinates
+                        else { continue }
+                        entry.placeCity = update.selection.city
+                        entry.placeLatitude = update.selection.latitude
+                        entry.placeLongitude = update.selection.longitude
+                        entry.hasPlaceCoordinates = true
+                        count += 1
+                    }
+                    try Task.checkCancellation()
+                    if backgroundContext.hasChanges {
+                        try backgroundContext.save()
+                    }
+                    return count
+                } catch {
+                    backgroundContext.rollback()
+                    throw error
+                }
+            }
+            guard !Task.isCancelled else { return }
             let skippedCount = candidates.count - updatedCount
             if updatedCount == 0 {
                 backfillMessage = "No exact place matches were found. Your entries were left unchanged."
@@ -477,12 +536,11 @@ struct PatternsView: View {
             } else {
                 backfillMessage = "Located \(updatedCount) older \(updatedCount == 1 ? "entry" : "entries")."
             }
+        } catch is CancellationError {
+            return
         } catch {
-            context.rollback()
             backfillMessage = "The older places could not be saved."
         }
-
-        isBackfillingPlaces = false
     }
 
     private var peopleCard: some View {
@@ -503,7 +561,7 @@ struct PatternsView: View {
                     HStack(spacing: 12) {
                         ContactAvatar(
                             name: item.0,
-                            photoData: contactPhotos.photoData(for: item.0)
+                            image: contactPhotos.photoImage(for: item.0)
                         )
 
                         Text(item.0)
@@ -665,7 +723,8 @@ struct PatternsView: View {
 
             if !entriesWithoutCoordinates.isEmpty {
                 Button {
-                    Task { await backfillOlderPlaces() }
+                    backfillTask?.cancel()
+                    backfillTask = Task { await backfillOlderPlaces() }
                 } label: {
                     HStack {
                         Label("Locate older places", systemImage: "location.magnifyingglass")
@@ -698,7 +757,7 @@ struct PatternsView: View {
 
             if contactPhotos.canRequestAccess {
                 Button {
-                    contactPhotos.setEnabled(true, query: "")
+                    contactPhotos.setEnabled(true, query: "", targetNames: peopleNames)
                 } label: {
                     Label("Show contact photos", systemImage: "person.crop.circle.badge.checkmark")
                         .font(.system(.subheadline, design: .rounded).weight(.semibold))
@@ -728,7 +787,7 @@ struct PatternsView: View {
             ForEach(items, id: \.0) { item in
                 HStack(spacing: 12) {
                     if showsAvatars {
-                        ContactAvatar(name: item.0, photoData: contactPhotos.photoData(for: item.0))
+                        ContactAvatar(name: item.0, image: contactPhotos.photoImage(for: item.0))
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -783,7 +842,7 @@ private struct PatternCountBar: View {
 private struct ContactAvatar: View {
     @Environment(\.foodAccentColor) private var accentColor
     let name: String
-    let photoData: Data?
+    let image: UIImage?
 
     private var initials: String {
         name.split(whereSeparator: \.isWhitespace)
@@ -796,7 +855,7 @@ private struct ContactAvatar: View {
 
     var body: some View {
         Group {
-            if let photoData, let image = UIImage(data: photoData) {
+            if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -926,16 +985,30 @@ private struct EatingPlacesMap: View {
 }
 
 private enum PlaceCoordinateBackfill {
-    static func resolve(_ query: String) async -> LocationSelection? {
-        guard !query.isEmpty else { return nil }
+    private final class SearchState: @unchecked Sendable {
+        private let lock = NSLock()
+        private let search: MKLocalSearch
+        private var continuation: CheckedContinuation<LocationSelection?, Never>?
+        private var isFinished = false
 
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
+        init(request: MKLocalSearch.Request) {
+            self.search = MKLocalSearch(request: request)
+        }
 
-        return await withCheckedContinuation { continuation in
-            MKLocalSearch(request: request).start { response, error in
+        func start(query: String, continuation: CheckedContinuation<LocationSelection?, Never>) {
+            lock.lock()
+            if isFinished {
+                lock.unlock()
+                continuation.resume(returning: nil)
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+
+            search.start { [weak self] response, error in
+                guard let self else { return }
                 guard error == nil, let item = response?.mapItems.first else {
-                    continuation.resume(returning: nil)
+                    self.finish(with: nil)
                     return
                 }
 
@@ -945,14 +1018,14 @@ private enum PlaceCoordinateBackfill {
                       !placeName.isEmpty,
                       PlaceFormatting.isConfidentBackfillMatch(query: query, resultName: placeName)
                 else {
-                    continuation.resume(returning: nil)
+                    self.finish(with: nil)
                     return
                 }
                 let displayName = PlaceFormatting.conciseName(
                     place: placeName,
                     city: city
                 )
-                continuation.resume(returning: LocationSelection(
+                self.finish(with: LocationSelection(
                     displayName: displayName,
                     fullAddress: PlaceFormatting.fullAddress(placeName: placeName, placemark: item.placemark),
                     city: city,
@@ -960,6 +1033,40 @@ private enum PlaceCoordinateBackfill {
                     longitude: item.placemark.coordinate.longitude
                 ))
             }
+        }
+
+        func cancel() {
+            search.cancel()
+            finish(with: nil)
+        }
+
+        private func finish(with selection: LocationSelection?) {
+            lock.lock()
+            guard !isFinished else {
+                lock.unlock()
+                return
+            }
+            isFinished = true
+            let continuation = self.continuation
+            self.continuation = nil
+            lock.unlock()
+            continuation?.resume(returning: selection)
+        }
+    }
+
+    static func resolve(_ query: String) async -> LocationSelection? {
+        guard !query.isEmpty, !Task.isCancelled else { return nil }
+
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        let state = SearchState(request: request)
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                state.start(query: query, continuation: continuation)
+            }
+        } onCancel: {
+            state.cancel()
         }
     }
 }
@@ -1206,6 +1313,8 @@ private struct FoodLogDataSettingsView: View {
     @State private var isPreparingRestore = false
     @State private var restorePreview: SavourRestorePreview?
     @State private var showingFileImporter = false
+    @State private var isPreparingCSVImport = false
+    @State private var csvImportTask: Task<Void, Never>?
     @State private var importPreview: FoodLogCSVImportPreview?
     @State private var importMessage: String?
     @State private var confirmErase = false
@@ -1220,10 +1329,19 @@ private struct FoodLogDataSettingsView: View {
             }
 
             Section {
-                Button("Import CSV") { isPickingBackup = false; showingFileImporter = true }
+                Button {
+                    isPickingBackup = false
+                    showingFileImporter = true
+                } label: {
+                    HStack {
+                        Text(isPreparingCSVImport ? "Reading CSV…" : "Import CSV")
+                        Spacer()
+                        if isPreparingCSVImport { ProgressView() }
+                    }
                     .foregroundStyle(.primary)
-                    .disabled(backupBusy)
-                    .accessibilityIdentifier("settings-import-csv")
+                }
+                .disabled(backupBusy)
+                .accessibilityIdentifier("settings-import-csv")
 
                 Button(action: exportCSV) {
                     HStack {
@@ -1312,11 +1430,13 @@ private struct FoodLogDataSettingsView: View {
         .onDisappear {
             backupTask?.cancel()
             csvTask?.cancel()
+            csvImportTask?.cancel()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 backupTask?.cancel()
                 csvTask?.cancel()
+                csvImportTask?.cancel()
             }
         }
         .sheet(item: $shareFile, onDismiss: {
@@ -1342,18 +1462,7 @@ private struct FoodLogDataSettingsView: View {
             switch result {
             case let .success(url):
                 if isPickingBackup { previewFullBackup(url); return }
-                let hasAccess = url.startAccessingSecurityScopedResource()
-                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let csv = try String(contentsOf: url, encoding: .utf8)
-                    importPreview = try FoodLogCSVImporter.preview(
-                        csv,
-                        fileName: url.lastPathComponent,
-                        in: context
-                    )
-                } catch {
-                    importMessage = "Could not preview the CSV: \(error.localizedDescription)"
-                }
+                previewCSVImport(url)
             case let .failure(error):
                 if isPickingBackup { backupMessage = error.localizedDescription }
                 else { importMessage = "Could not open the CSV: \(error.localizedDescription)" }
@@ -1375,7 +1484,10 @@ private struct FoodLogDataSettingsView: View {
         }
         .sheet(item: $importPreview) { preview in
             FoodLogCSVImportPreviewView(preview: preview) {
-                let importedCount = try FoodLogCSVImporter.commit(preview, to: context)
+                guard let coordinator = context.persistentStoreCoordinator else {
+                    throw SavourBackupError.missingCoordinator
+                }
+                let importedCount = try await FoodLogCSVImporter.commit(preview, coordinator: coordinator)
                 importPreview = nil
                 importMessage = "Imported \(importedCount) \(importedCount == 1 ? "entry" : "entries")."
             }
@@ -1439,7 +1551,35 @@ private struct FoodLogDataSettingsView: View {
         }
     }
 
-    private var backupBusy: Bool { isExportingCSV || isExportingBackup || isPreparingRestore }
+    private var backupBusy: Bool { isExportingCSV || isExportingBackup || isPreparingRestore || isPreparingCSVImport }
+
+    private func previewCSVImport(_ url: URL) {
+        guard !backupBusy else { return }
+        guard let coordinator = context.persistentStoreCoordinator else {
+            importMessage = "Could not preview the CSV: The journal store is unavailable."
+            return
+        }
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        isPreparingCSVImport = true
+        csvImportTask = Task { @MainActor in
+            defer {
+                if hasAccess { url.stopAccessingSecurityScopedResource() }
+                isPreparingCSVImport = false
+                csvImportTask = nil
+            }
+            do {
+                let preview = try await FoodLogCSVImporter.preview(url: url, coordinator: coordinator)
+                guard !Task.isCancelled, scenePhase == .active else { return }
+                importPreview = preview
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled, scenePhase == .active {
+                    importMessage = "Could not preview the CSV: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
 
     private func previewFullBackup(_ url: URL) {
         guard !backupBusy else { return }
@@ -1467,7 +1607,8 @@ private struct FoodLogDataSettingsView: View {
 
 #if DEBUG
     private func previewCSVFixture() {
-        guard let existing = entries.first else { return }
+        guard !backupBusy, let existing = entries.first,
+              let coordinator = context.persistentStoreCoordinator else { return }
         let duplicate = CSVExporter.row(for: existing)
         var imported = duplicate
         imported[0] = "Imported CSV fixture"
@@ -1476,9 +1617,16 @@ private struct FoodLogDataSettingsView: View {
         var invalid = imported
         invalid[1] = "invalid-date"
         let csv = FoodLogCSVDocument.encodeExtended(dataRows: [duplicate, imported, invalid])
-        importPreview = try? FoodLogCSVImporter.preview(
-            csv, fileName: "fixture.csv", in: context
-        )
+        isPreparingCSVImport = true
+        csvImportTask = Task { @MainActor in
+            defer {
+                isPreparingCSVImport = false
+                csvImportTask = nil
+            }
+            importPreview = try? await FoodLogCSVImporter.preview(
+                csv, fileName: "fixture.csv", coordinator: coordinator
+            )
+        }
     }
 #endif
 
@@ -1493,6 +1641,12 @@ private struct FoodLogDataSettingsView: View {
         } catch {
             context.rollback()
             importMessage = error.localizedDescription
+            return
+        }
+        do {
+            try FoodEntryDraftStore.shared.discardAll()
+        } catch {
+            importMessage = "Entries were erased, but unfinished drafts could not be cleared: \(error.localizedDescription)"
         }
     }
 }
@@ -1729,9 +1883,10 @@ enum CSVExporter {
 
 private struct FoodLogCSVImportPreviewView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var isImporting = false
     @State private var errorMessage: String?
     let preview: FoodLogCSVImportPreview
-    let onImport: () throws -> Void
+    let onImport: () async throws -> Void
 
     var body: some View {
         NavigationStack {
@@ -1791,15 +1946,22 @@ private struct FoodLogCSVImportPreviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(isImporting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Import \(preview.importableCount)") {
-                        do { try onImport() }
-                        catch { errorMessage = error.localizedDescription }
+                    Button(isImporting ? "Importing…" : "Import \(preview.importableCount)") {
+                        guard !isImporting else { return }
+                        isImporting = true
+                        Task { @MainActor in
+                            defer { isImporting = false }
+                            do { try await onImport() }
+                            catch { errorMessage = error.localizedDescription }
+                        }
                     }
-                        .disabled(preview.importableCount == 0)
+                    .disabled(isImporting || preview.importableCount == 0)
                 }
             }
+            .interactiveDismissDisabled(isImporting)
             .alert("Import failed", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }

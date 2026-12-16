@@ -152,6 +152,11 @@ final class FoodEntryDraftStore {
         try writeArchive(archive)
     }
 
+    func discardAll() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
     private func readArchive() throws -> FoodEntryDraftArchive {
         guard FileManager.default.fileExists(atPath: url.path) else { return .init() }
         let archive = try PropertyListDecoder().decode(FoodEntryDraftArchive.self, from: Data(contentsOf: url))

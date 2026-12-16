@@ -1,7 +1,7 @@
 import CoreData
 import Foundation
 
-struct FoodLogCSVImportRow: Identifiable {
+struct FoodLogCSVImportRow: Identifiable, Sendable {
     let rowNumber: Int
     let fields: [String]
     let date: Date
@@ -20,14 +20,14 @@ struct FoodLogCSVImportRow: Identifiable {
     var note: String { fields[9] }
 }
 
-struct FoodLogCSVImportIssue: Identifiable {
+struct FoodLogCSVImportIssue: Identifiable, Sendable {
     let rowNumber: Int
     let message: String
 
     var id: Int { rowNumber }
 }
 
-struct FoodLogCSVImportPreview: Identifiable {
+struct FoodLogCSVImportPreview: Identifiable, Sendable {
     let id = UUID()
     let fileName: String
     let rows: [FoodLogCSVImportRow]
@@ -54,6 +54,36 @@ enum FoodLogCSVImporter {
         try preview(text, fileName: fileName, existingEntries: context.fetch(existingEntriesRequest()))
     }
 
+    /// Reads and validates a CSV file off the main actor using a private background context.
+    static func preview(url: URL,
+                        coordinator: NSPersistentStoreCoordinator) async throws -> FoodLogCSVImportPreview {
+        try Task.checkCancellation()
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        context.undoManager = nil
+        return try await context.perform {
+            defer { context.reset() }
+            try Task.checkCancellation()
+            let csv = try String(contentsOf: url, encoding: .utf8)
+            try Task.checkCancellation()
+            return try preview(csv, fileName: url.lastPathComponent, in: context)
+        }
+    }
+
+    /// Previews CSV text off the main actor using a private background context.
+    static func preview(_ text: String, fileName: String,
+                        coordinator: NSPersistentStoreCoordinator) async throws -> FoodLogCSVImportPreview {
+        try Task.checkCancellation()
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        context.undoManager = nil
+        return try await context.perform {
+            defer { context.reset() }
+            try Task.checkCancellation()
+            return try preview(text, fileName: fileName, in: context)
+        }
+    }
+
     static func preview(
         _ text: String,
         fileName: String,
@@ -75,6 +105,7 @@ enum FoodLogCSVImporter {
         var issues: [FoodLogCSVImportIssue] = []
 
         for (index, fields) in rawRows.dropFirst().enumerated() {
+            try Task.checkCancellation()
             let rowNumber = index + 2
             do {
                 try FoodLogCSVDocument.validate(fields, rowNumber: rowNumber, columnCount: columns.count,
@@ -126,6 +157,22 @@ enum FoodLogCSVImporter {
         )
     }
 
+    /// Commits a CSV preview off the main actor using a private background context.
+    @discardableResult
+    static func commit(_ preview: FoodLogCSVImportPreview,
+                       coordinator: NSPersistentStoreCoordinator) async throws -> Int {
+        try Task.checkCancellation()
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+        context.undoManager = nil
+        return try await context.perform {
+            defer { context.reset() }
+            try Task.checkCancellation()
+            return try commit(preview, to: context)
+        }
+    }
+
     @discardableResult
     static func commit(_ preview: FoodLogCSVImportPreview, to context: NSManagedObjectContext) throws -> Int {
         let existingEntries = try context.fetch(existingEntriesRequest())
@@ -137,6 +184,12 @@ enum FoodLogCSVImporter {
         var count = 0
 
         for row in preview.rows where !row.isDuplicate {
+            do {
+                try Task.checkCancellation()
+            } catch {
+                context.rollback()
+                throw error
+            }
             let duplicate = identities.contains(row.fields, entryID: row.entryID,
                                                 isLegacyFormat: preview.isLegacyFormat)
             guard !duplicate else { continue }

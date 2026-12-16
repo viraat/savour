@@ -1,10 +1,12 @@
+import Combine
 import CoreData
 
-final class PersistenceController {
+final class PersistenceController: ObservableObject {
     static let shared = PersistenceController()
 
     let container: NSPersistentContainer
     let syncEnabled: Bool
+    @Published private(set) var loadError: Error?
     private var cloudHistoryMerger: FoodCloudHistoryMerger?
 
     init(inMemory: Bool = false, storeURL: URL? = nil) {
@@ -32,9 +34,26 @@ final class PersistenceController {
         container.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
         container.viewContext.transactionAuthor = FoodCloudSyncConfiguration.transactionAuthor
 
+        loadStores()
+    }
+
+    @MainActor
+    func retryLoad() {
+        guard loadError != nil else { return }
+        if container.persistentStoreCoordinator.persistentStores.isEmpty {
+            loadStores()
+        } else {
+            loadError = nil
+        }
+    }
+
+    private func loadStores() {
+        var storeError: Error?
         container.loadPersistentStores { [weak container] _, error in
             if let error {
-                fatalError("Unable to load FoodLog store: \(error.localizedDescription)")
+                storeError = error
+                NSLog("Unable to load FoodLog store: %@", error.localizedDescription)
+                return
             }
 
             guard let context = container?.viewContext else { return }
@@ -50,7 +69,10 @@ final class PersistenceController {
                 }
             }
         }
-        if let cloudContainer = container as? NSPersistentCloudKitContainer {
+        loadError = storeError
+        guard storeError == nil else { return }
+
+        if let cloudContainer = container as? NSPersistentCloudKitContainer, cloudHistoryMerger == nil {
             cloudHistoryMerger = FoodCloudHistoryMerger(container: cloudContainer)
 #if DEBUG
             // Explicit development-only operation. Never run on ordinary launches

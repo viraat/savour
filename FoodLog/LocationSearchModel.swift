@@ -2,7 +2,7 @@ import Combine
 import CoreLocation
 import MapKit
 
-struct LocationSelection: Equatable {
+struct LocationSelection: Equatable, Sendable {
     let displayName: String
     let fullAddress: String
     let city: String
@@ -90,6 +90,7 @@ enum PlaceFormatting {
     }
 }
 
+@MainActor
 final class LocationSearchModel: NSObject, ObservableObject {
     @Published private(set) var suggestions: [MKLocalSearchCompletion] = []
     @Published private(set) var isLocating = false
@@ -109,6 +110,14 @@ final class LocationSearchModel: NSObject, ObservableObject {
         completer.resultTypes = .pointOfInterest
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+    }
+
+    deinit {
+        completer.delegate = nil
+        completer.cancel()
+        localSearch?.cancel()
+        locationManager.delegate = nil
+        locationManager.stopUpdatingLocation()
     }
 
     func updateQuery(_ query: String) {
@@ -158,33 +167,32 @@ final class LocationSearchModel: NSObject, ObservableObject {
         let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completion))
         localSearch = search
         search.start { [weak self, weak search] response, error in
-            DispatchQueue.main.async {
-                guard let self, self.localSearch === search else { return }
-                self.localSearch = nil
-
-                guard error == nil, let item = response?.mapItems.first else {
-                    self.message = "More details for this place could not be loaded."
-                    return
-                }
-
+            let selection: LocationSelection?
+            if error == nil, let item = response?.mapItems.first {
                 let city = PlaceFormatting.city(from: item.placemark)
                 let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let displayName = PlaceFormatting.conciseName(
-                    place: name?.isEmpty == false ? name! : temporaryName,
-                    city: city
-                )
-                let fullAddress = PlaceFormatting.fullAddress(
-                    placeName: name?.isEmpty == false ? name! : temporaryName,
-                    placemark: item.placemark
-                )
-                self.acceptedPlace = fullAddress
-                self.resolvedSelection = LocationSelection(
-                    displayName: displayName,
-                    fullAddress: fullAddress,
+                let resolvedName = (name?.isEmpty == false) ? name! : temporaryName
+                selection = LocationSelection(
+                    displayName: PlaceFormatting.conciseName(place: resolvedName, city: city),
+                    fullAddress: PlaceFormatting.fullAddress(placeName: resolvedName, placemark: item.placemark),
                     city: city,
                     latitude: item.placemark.coordinate.latitude,
                     longitude: item.placemark.coordinate.longitude
                 )
+            } else {
+                selection = nil
+            }
+            Task { @MainActor [weak self, weak search] in
+                guard let self, self.localSearch === search else { return }
+                self.localSearch = nil
+
+                guard let selection else {
+                    self.message = "More details for this place could not be loaded."
+                    return
+                }
+
+                self.acceptedPlace = selection.fullAddress
+                self.resolvedSelection = selection
             }
         }
 
@@ -233,22 +241,9 @@ final class LocationSearchModel: NSObject, ObservableObject {
         locationManager.requestLocation()
     }
 
-}
-
-extension LocationSearchModel: MKLocalSearchCompleterDelegate {
-    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        suggestions = isEnabled ? Array(completer.results.prefix(5)) : []
-    }
-
-    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        suggestions = []
-    }
-}
-
-extension LocationSearchModel: CLLocationManagerDelegate {
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    private func handleAuthorizationChange(_ status: CLAuthorizationStatus) {
         guard waitingForAuthorization else { return }
-        switch manager.authorizationStatus {
+        switch status {
         case .authorizedAlways, .authorizedWhenInUse:
             requestLocation()
         case .denied:
@@ -264,10 +259,10 @@ extension LocationSearchModel: CLLocationManagerDelegate {
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    private func handleLocationUpdate(_ location: CLLocation?) {
         waitingForAuthorization = false
         isLocating = false
-        guard isEnabled, let location = locations.last else { return }
+        guard isEnabled, let location else { return }
         completer.region = MKCoordinateRegion(
             center: location.coordinate,
             latitudinalMeters: 20_000,
@@ -275,10 +270,48 @@ extension LocationSearchModel: CLLocationManagerDelegate {
         )
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    private func handleLocationFailure() {
         waitingForAuthorization = false
         isLocating = false
         guard isEnabled else { return }
         message = "Nearby results are unavailable. Search still works."
+    }
+}
+
+extension LocationSearchModel: MKLocalSearchCompleterDelegate {
+    nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        let results = Array(completer.results.prefix(5))
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.suggestions = self.isEnabled ? results : []
+        }
+    }
+
+    nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        Task { @MainActor [weak self] in
+            self?.suggestions = []
+        }
+    }
+}
+
+extension LocationSearchModel: CLLocationManagerDelegate {
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor [weak self] in
+            self?.handleAuthorizationChange(status)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let latest = locations.last
+        Task { @MainActor [weak self] in
+            self?.handleLocationUpdate(latest)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor [weak self] in
+            self?.handleLocationFailure()
+        }
     }
 }
