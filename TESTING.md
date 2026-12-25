@@ -33,6 +33,11 @@ tests using `--simulate-voice "words"` and `--simulate-voice-denied` in place of
 the microphone. `FoodSpeechMatcherTests` covers saved spellings, new foods, amounts,
 similar but different foods, and rejection of invented or swapped model readings.
 
+The full 0.8.0 (20) run on the iOS 27 simulator passed 245 of 247 unit and UI tests.
+`testAutomaticOvernightEstimateRelaunchEditDeleteAndLegacyPreservation` and
+`testGroupedSettingsPreserveExistingOptionsAndAccentSelection` failed; both also
+fail at the same assertions without voice input (commit 5784a08).
+
 30 synthesized Indian-English clips (15 meals, two system voices) also ran on the
 Mac through the real dictation engine, the app's audio converter and the matcher,
 without Apple Intelligence: 36 of 74 foods were right and no food was replaced by a

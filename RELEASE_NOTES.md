@@ -3,6 +3,25 @@
 Savour was previously named FoodLog. Historical releases below retain their
 original name; see [CHANGELOG.md](CHANGELOG.md) for the cumulative release history.
 
+## Savour 0.8.0
+
+Repository release · 25 December 2026 · app version 0.8.0, build 20
+
+Adds voice input to the food editor on iOS 26 or later.
+
+- **Say what you ate.** Tap the microphone and say, for example, "two rotis, dal
+  makhani and mango lassi". Listening stops after a short pause.
+- **Matched to your foods.** Known foods keep the spelling already in the journal
+  and spoken amounts become "2x roti". Anything else is added as a new food.
+- **Easy to check.** The editor shows the words it heard and which foods are new.
+- **On the device.** Speech is not saved or sent anywhere. Apple Intelligence helps
+  with new or unclear words when it is available, and is not required.
+- **Reliability.** Includes earlier fixes to Core Data error recovery, concurrency,
+  memory use, and backups.
+
+Real microphone input and Apple Intelligence matching have not been verified on an
+iPhone; see [TESTING.md](TESTING.md).
+
 ## Savour 0.7.2
 
 Repository release · 17 October 2026 · app version 0.7.2, build 19
