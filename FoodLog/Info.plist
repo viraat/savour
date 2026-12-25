@@ -32,6 +32,10 @@
 	<string>Savour uses Face ID to protect your private journal.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Savour uses your location to prioritize nearby place suggestions.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Savour uses the microphone when you add food by voice. Your speech is turned into text on this device.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Savour turns your speech into food items on this device.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

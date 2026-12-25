@@ -224,6 +224,69 @@ final class FoodLogUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Toast"].exists)
     }
 
+    func testVoiceAddsKnownFoodsInTheirSavedSpellingAndNewFoodsAsHeard() {
+        launch(resetStore: true, extraArguments: [
+            "--seed-ui-test-suggestions", "--simulate-voice", "two toasts, coffee and mango lassi"
+        ])
+        app.buttons["Add entry"].tap()
+        let voice = app.buttons["voice-input"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 3))
+        voice.tap()
+        // Listening ends by itself after a pause.
+        XCTAssertTrue(app.buttons["2x Toast, added"].waitForExistence(timeout: 8))
+        XCTAssertEqual(foodDescription, "2x Toast, Coffee, Mango lassi")
+        let status = app.staticTexts["voice-status"]
+        XCTAssertTrue(status.label.contains("New: Mango lassi"))
+        XCTAssertFalse(status.label.contains("New: 2x Toast"))
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Food added by voice"
+        image.lifetime = .keepAlways
+        add(image)
+
+        app.buttons["Add"].tap()
+        waitForEditorDismissal()
+        XCTAssertTrue(journalEntry(containing: "2x Toast, Coffee, Mango lassi").waitForExistence(timeout: 3))
+    }
+
+    func testVoiceStopsOnTapAndKeepsWordsWhenTheAppLeavesTheScreen() {
+        launch(resetStore: true, extraArguments: ["--seed-ui-test-suggestions", "--simulate-voice", "toast and eggs"])
+        app.buttons["Add entry"].tap()
+        let voice = app.buttons["voice-input"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 3))
+        voice.tap()
+        XCTAssertTrue(app.staticTexts["toast and eggs"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Add"].isEnabled)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Listening"
+        image.lifetime = .keepAlways
+        add(image)
+        voice.tap()
+        XCTAssertTrue(app.buttons["Eggs, added"].waitForExistence(timeout: 1.5))
+        app.buttons["Toast, added"].tap()
+        app.buttons["Eggs, added"].tap()
+
+        voice.tap()
+        XCTAssertTrue(app.staticTexts["toast and eggs"].waitForExistence(timeout: 3))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["Eggs, added"].waitForExistence(timeout: 3))
+        XCTAssertEqual(voice.label, "Add food by voice")
+    }
+
+    func testDeniedMicrophoneExplainsHowToAllowIt() {
+        launch(resetStore: true, extraArguments: ["--simulate-voice-denied"])
+        app.buttons["Add entry"].tap()
+        let voice = app.buttons["voice-input"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 3))
+        voice.tap()
+        XCTAssertTrue(app.staticTexts["voice-status"].label.contains("Allow microphone access in Settings"))
+        XCTAssertTrue(app.links["Open Settings"].exists || app.buttons["Open Settings"].exists)
+        // Typing still works.
+        app.textFields["food-description"].tap()
+        app.textFields["food-description"].typeText("Dosa,")
+        XCTAssertTrue(app.buttons["Dosa, added"].waitForExistence(timeout: 2))
+    }
+
     func testDeniedContactsAndLocationRemainUsable() {
         launch(resetStore: true, extraArguments: [
             "--simulate-contacts-denied", "--simulate-location-denied"

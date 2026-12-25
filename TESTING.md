@@ -26,6 +26,25 @@ the UI suite does not depend on a simulator's permission history.
 
 ## Run the automated suite
 
+### Voice input — 2026-12-25
+
+All Mac logic tests and iOS 27 simulator unit tests passed, as did three voice UI
+tests using `--simulate-voice "words"` and `--simulate-voice-denied` in place of
+the microphone. `FoodSpeechMatcherTests` covers saved spellings, new foods, amounts,
+similar but different foods, and rejection of invented or swapped model readings.
+
+30 synthesized Indian-English clips (15 meals, two system voices) also ran on the
+Mac through the real dictation engine, the app's audio converter and the matcher,
+without Apple Intelligence: 36 of 74 foods were right and no food was replaced by a
+different known food. `SpeechTranscriber` ignored the journal's foods as hints;
+`DictationTranscriber` used them, which is why the app uses it.
+
+Not yet verified, and needs an iPhone:
+
+- Real microphone audio, the permission prompt and the first language download.
+- Apple Intelligence readings. The model was not available on the test Mac.
+- A phone call, AirPods connecting, and App lock while listening.
+
 ### Siri and Shortcuts — 2026-10-17
 
 The unsigned Savour simulator build passed. On the dedicated iOS 27 FoodLog QA

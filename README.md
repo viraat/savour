@@ -28,6 +28,7 @@ the core experience is a neutral record.
 ## Included in the MVP
 
 - Fast full-screen food entry and editing
+- Voice input in the food editor on iOS 26 or later, matched to foods already in your journal
 - Siri and Shortcuts food logging, with optional date, category, place, companions, and note
 - Automatic meal-type suggestion based on time of day
 - Configurable breakfast, lunch, and dinner times with five-minute adjustments
@@ -97,6 +98,25 @@ the app. Entries, photos, places and people use private iCloud storage; drafts
 and preferences remain on-device. Offline logging and backup/restore remain
 available. Apple account provisioning and production schema deployment must be
 completed before live sync/TestFlight; see [iCloud setup and testing](ICLOUD_SYNC.md).
+
+## Voice input
+
+On iOS 26 or later, tap the microphone in the food editor and say what you ate:
+"two rotis, dal makhani and mango lassi". Listening stops after a short pause.
+
+1. Apple's on-device dictation turns speech into text, with the foods in the
+   journal supplied as hints. The first use may download the language.
+2. `FoodSpeechMatcher` finds known foods by how they sound and uses the journal's
+   spelling, so "Tava Paratha" becomes "tawa paratha". Spoken amounts become "2x roti".
+3. If something is new or ran together, Apple Intelligence (when available)
+   suggests a reading. It is used only if every word was actually heard, no
+   recognized food is lost, and any known food it picks sounds like what was said.
+4. Anything else is added as a new food, in the words that were heard.
+
+The editor shows the words it heard and which foods are new. Items can be edited
+or removed before saving. Audio is not saved or sent anywhere. Voice input is
+hidden on iOS 17 to 25, whose recognizer can't promise on-device use for every
+language.
 
 ## Siri and Shortcuts
 
