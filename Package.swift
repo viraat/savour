@@ -10,17 +10,18 @@ let appOnlyFiles = [
     "FoodEntryEditor.swift", "FoodLogApp.swift", "FoodShortcuts.swift",
     "FoodLogCSVImport.swift", "Info.plist", "JournalView.swift",
     "LocationSearchModel.swift", "PersistenceController.swift",
-    "Assets.xcassets", "ThirdPartyNotices.txt", "FoodCloudSyncSettingsView.swift", "Savour.entitlements", "FoodRhythmChart.swift"
+    "Assets.xcassets", "ThirdPartyNotices.txt", "FoodCloudSyncSettingsView.swift", "Savour.entitlements", "FoodRhythmChart.swift",
+    "FoodVoiceInput.swift"
 ]
 // Only the backup target compiles the Core Data model, as a resource.
 let backupFiles = ["FoodBackup.swift", "FoodBackupRestore.swift", "FoodCloudSync.swift", "FoodLog.xcdatamodeld"]
 let localLogicFiles = ["FoodReminder.swift", "FoodLogLogic.swift", "FoodHistoryCache.swift",
                        "FoodEntryDraftStore.swift", "FoodStoreMigration.swift", "MealDefaultTimes.swift",
-                       "FoodPhotoThumbnails.swift", "FoodPatternInsights.swift"]
+                       "FoodPhotoThumbnails.swift", "FoodPatternInsights.swift", "FoodSpeechMatcher.swift"]
 let testFiles = ["FoodLogLogicTests.swift", "FoodReminderTests.swift", "FoodPerformanceTests.swift",
                  "FoodDraftAutosaveTests.swift", "FoodCSVPerformanceTests.swift", "FoodStoreMigrationTests.swift",
                  "FoodEntryTimeSelectionTests.swift", "FoodPhotoThumbnailTests.swift", "FoodBackupTests.swift", "FoodCloudSyncTests.swift", "FoodItemListTests.swift",
-                 "FoodPatternInsightsTests.swift", "FoodShortcutsTests.swift"]
+                 "FoodPatternInsightsTests.swift", "FoodShortcutsTests.swift", "FoodSpeechMatcherTests.swift"]
 
 func excluding(_ sources: [String], from files: [String]) -> [String] {
     files.filter { !sources.contains($0) }
@@ -28,12 +29,13 @@ func excluding(_ sources: [String], from files: [String]) -> [String] {
 
 let reminderSources = ["FoodReminder.swift"]
 let performanceSources = ["FoodLogLogic.swift", "FoodHistoryCache.swift", "FoodStoreMigration.swift",
-                          "MealDefaultTimes.swift", "FoodPhotoThumbnails.swift", "FoodPatternInsights.swift"]
+                          "MealDefaultTimes.swift", "FoodPhotoThumbnails.swift", "FoodPatternInsights.swift",
+                          "FoodSpeechMatcher.swift"]
 let draftSources = ["FoodEntryDraftStore.swift"]
 let reminderTests = ["FoodReminderTests.swift"]
 let performanceTests = ["FoodPerformanceTests.swift", "FoodCSVPerformanceTests.swift", "FoodStoreMigrationTests.swift",
                         "FoodEntryTimeSelectionTests.swift", "FoodPhotoThumbnailTests.swift",
-                        "FoodItemListTests.swift", "FoodPatternInsightsTests.swift"]
+                        "FoodItemListTests.swift", "FoodPatternInsightsTests.swift", "FoodSpeechMatcherTests.swift"]
 let draftTests = ["FoodDraftAutosaveTests.swift"]
 let backupTests = ["FoodBackupTests.swift", "FoodCloudSyncTests.swift"]
 

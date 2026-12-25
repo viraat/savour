@@ -91,6 +91,7 @@ struct FoodEntryEditor: View {
     @StateObject private var draftAutosaver = FoodEntryDraftAutosaver()
     @StateObject private var locationSearch = LocationSearchModel()
     @StateObject private var contactsSearch = ContactsSearchModel()
+    @StateObject private var voice = FoodVoiceInput()
     @StateObject private var historyCache = FoodHistoryCache<FoodEditorHistoryKey, FoodEditorHistory>()
     @FocusState private var focusedField: Field?
 
@@ -338,6 +339,7 @@ struct FoodEntryEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
+                        voice.cancel()
                         if hasSavedDraft || draftSnapshot != baselineDraft {
                             focusedField = nil
                             confirmCloseDraft = true
@@ -365,7 +367,7 @@ struct FoodEntryEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(entry == nil ? "Add" : "Save", action: save)
                         .fontWeight(.semibold)
-                        .disabled(!canSave || didSaveEntry)
+                        .disabled(!canSave || didSaveEntry || voice.isBusy)
                 }
             }
         }
@@ -398,6 +400,10 @@ struct FoodEntryEditor: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { historyCache.invalidate() }
+            // Keeps the words heard so far, because App lock may close this screen.
+            // The permission alert also makes the app inactive; that isn't listening yet.
+            if phase != .active { voice.finishImmediately() }
+            if phase == .background { voice.cancel() }
             if phase != .active, !finished, !closedByUser, !didSaveEntry {
                 _ = persistDraft(draftSnapshot, active: true)
             }
@@ -412,6 +418,7 @@ struct FoodEntryEditor: View {
             cameraPhotoTask?.cancel()
             cameraPhotoTask = nil
             locationSearch.stop()
+            voice.cancel()
             if !finished, !closedByUser, !didSaveEntry {
                 _ = persistDraft(draftSnapshot, active: true)
             }
@@ -482,20 +489,26 @@ struct FoodEntryEditor: View {
 
                 // Multi-line so Return types a newline, which completes the item
                 // like a comma, instead of submitting and dismissing the keyboard.
-                TextField(foodItems.isEmpty ? "e.g. dosa" : "Add another item", text: $foodQuery, axis: .vertical)
-                    .accessibilityIdentifier("food-description")
-                    .font(.system(.title2, design: .rounded).weight(.semibold))
-                    .foregroundColor(FoodTheme.ink)
-                    .lineLimit(1 ... 3)
-                    .textInputAutocapitalization(.sentences)
-                    .focused($focusedField, equals: .food)
-                    .onChange(of: foodQuery) { _, typed in
-                        // A typed or pasted comma or Return completes the item before it.
-                        let split = FoodItemList.splitTyped(typed)
-                        guard !split.complete.isEmpty || split.remainder != typed else { return }
-                        appendFoodItems(split.complete)
-                        foodQuery = split.remainder
-                    }
+                HStack(alignment: .top, spacing: 8) {
+                    TextField(foodItems.isEmpty ? "e.g. dosa" : "Add another item", text: $foodQuery, axis: .vertical)
+                        .accessibilityIdentifier("food-description")
+                        .font(.system(.title2, design: .rounded).weight(.semibold))
+                        .foregroundColor(FoodTheme.ink)
+                        .lineLimit(1 ... 3)
+                        .textInputAutocapitalization(.sentences)
+                        .focused($focusedField, equals: .food)
+                        .onChange(of: foodQuery) { _, typed in
+                            // A typed or pasted comma or Return completes the item before it.
+                            let split = FoodItemList.splitTyped(typed)
+                            guard !split.complete.isEmpty || split.remainder != typed else { return }
+                            appendFoodItems(split.complete)
+                            foodQuery = split.remainder
+                        }
+
+                    if FoodVoiceInput.isSupported { voiceButton }
+                }
+
+                voiceStatus
 
                 if focusedField == .food, !foodQuery.trimmingCharacters(in: .whitespaces).isEmpty {
                     Text("Return or a comma adds each item")
@@ -530,6 +543,85 @@ struct FoodEntryEditor: View {
                 }
             }
 
+        }
+    }
+
+    private var voiceButton: some View {
+        Button(action: toggleVoice) {
+            Group {
+                switch voice.phase {
+                case .idle: Image(systemName: "mic.fill")
+                case .listening: Image(systemName: "stop.fill")
+                case .starting, .downloading, .matching: ProgressView()
+                }
+            }
+            .font(.system(.body).weight(.semibold))
+            .foregroundStyle(voice.phase == .listening ? Color.white : FoodTheme.ink)
+            .frame(width: 44, height: 44)
+            .background(voice.phase == .listening ? Color.red : FoodTheme.field, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("voice-input")
+        .accessibilityLabel(voiceButtonLabel)
+    }
+
+    private var voiceButtonLabel: String {
+        switch voice.phase {
+        case .idle: return "Add food by voice"
+        case .listening: return "Stop listening"
+        case .starting, .downloading: return "Cancel voice input"
+        case .matching: return "Add without waiting"
+        }
+    }
+
+    @ViewBuilder
+    private var voiceStatus: some View {
+        switch voice.phase {
+        case .idle:
+            if let message = voice.message {
+                VStack(alignment: .leading, spacing: 6) {
+                    voiceCaption(message)
+                    if voice.needsSettings, let settings = URL(string: UIApplication.openSettingsURLString) {
+                        Link("Open Settings", destination: settings)
+                            .font(.system(.caption, design: .rounded).weight(.semibold))
+                    }
+                }
+            } else if let result = voice.result {
+                voiceCaption(voiceSummary(result))
+            }
+        case .starting: voiceCaption("Starting…")
+        case .downloading: voiceCaption("Downloading speech recognition for your language. This only happens once.")
+        case .listening: voiceCaption(voice.transcript.isEmpty ? "Listening. Say what you ate." : voice.transcript)
+        case .matching: voiceCaption("Matching your foods…")
+        }
+    }
+
+    private func voiceCaption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(.caption, design: .rounded))
+            .foregroundStyle(FoodTheme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("voice-status")
+    }
+
+    /// Shows the words behind the added items, so a mistake is easy to spot.
+    private func voiceSummary(_ result: VoiceFoodResult) -> String {
+        var summary = "Heard “\(result.transcript)”."
+        let new = result.items.filter { !$0.isKnown }.map(\.name)
+        if !new.isEmpty { summary += " New: \(new.joined(separator: ", "))." }
+        if !result.leftOut.isEmpty { summary += " Left out: \(result.leftOut.joined(separator: " "))." }
+        return summary
+    }
+
+    private func toggleVoice() {
+        switch voice.phase {
+        case .idle:
+            focusedField = nil
+            let knownFoods = history.suggestions.suggestions(mealType: mealType, currentFood: "", limit: .max)
+            voice.start(knownFoods: knownFoods) { appendFoodItems($0.items.map(\.name)) }
+        case .listening: voice.finish()
+        case .starting, .downloading: voice.cancel()
+        case .matching: voice.finishImmediately()
         }
     }
 

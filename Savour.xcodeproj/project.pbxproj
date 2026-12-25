@@ -10,6 +10,11 @@
 		F80000000000000000000001 /* FoodShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000003 /* FoodShortcuts.swift */; };
 		F80000000000000000000002 /* FoodShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000003 /* FoodShortcuts.swift */; };
 		F80000000000000000000004 /* FoodShortcutsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000005 /* FoodShortcutsTests.swift */; };
+		F90000000000000000000008 /* FoodSpeechMatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90000000000000000000007 /* FoodSpeechMatcherTests.swift */; };
+		F90000000000000000000005 /* FoodVoiceInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90000000000000000000004 /* FoodVoiceInput.swift */; };
+		F90000000000000000000006 /* FoodVoiceInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90000000000000000000004 /* FoodVoiceInput.swift */; };
+		F90000000000000000000002 /* FoodSpeechMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90000000000000000000001 /* FoodSpeechMatcher.swift */; };
+		F90000000000000000000003 /* FoodSpeechMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90000000000000000000001 /* FoodSpeechMatcher.swift */; };
 
 		9A0000000000000000000001 /* FoodLogApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* FoodLogApp.swift */; };
 		9A0000000000000000000002 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* PersistenceController.swift */; };
@@ -101,7 +106,10 @@
 
 /* Begin PBXFileReference section */
 		F80000000000000000000003 /* FoodShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodShortcuts.swift; sourceTree = "<group>"; };
+		F90000000000000000000004 /* FoodVoiceInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodVoiceInput.swift; sourceTree = "<group>"; };
+		F90000000000000000000001 /* FoodSpeechMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodSpeechMatcher.swift; sourceTree = "<group>"; };
 		F80000000000000000000005 /* FoodShortcutsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodShortcutsTests.swift; sourceTree = "<group>"; };
+		F90000000000000000000007 /* FoodSpeechMatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodSpeechMatcherTests.swift; sourceTree = "<group>"; };
 
 		398EFE803077A16800673B6C /* Savour.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Savour.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000001 /* FoodLogApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodLogApp.swift; sourceTree = "<group>"; };
@@ -227,6 +235,8 @@
 				B00000000000000000000029 /* FoodEntryDraftStore.swift */,
 				B00000000000000000000030 /* FoodReminder.swift */,
 				F80000000000000000000003 /* FoodShortcuts.swift */,
+				F90000000000000000000004 /* FoodVoiceInput.swift */,
+				F90000000000000000000001 /* FoodSpeechMatcher.swift */,
 				B00000000000000000000032 /* FoodBackup.swift */,
 				B00000000000000000000033 /* FoodBackupRestore.swift */,
 				B00000000000000000000034 /* ThirdPartyNotices.txt */,
@@ -256,6 +266,7 @@
 			children = (
 				B00000000000000000000021 /* FoodLogLogicTests.swift */,
 				F80000000000000000000005 /* FoodShortcutsTests.swift */,
+				F90000000000000000000007 /* FoodSpeechMatcherTests.swift */,
 				B00000000000000000000031 /* FoodReminderTests.swift */,
 				F20000000000000000000002 /* FoodDraftAutosaveTests.swift */,
 				F30000000000000000000002 /* FoodCSVPerformanceTests.swift */,
@@ -480,6 +491,8 @@
 				9A0000000000000000000013 /* FoodEntryDraftStore.swift in Sources */,
 				9A0000000000000000000014 /* FoodReminder.swift in Sources */,
 				F80000000000000000000001 /* FoodShortcuts.swift in Sources */,
+				F90000000000000000000005 /* FoodVoiceInput.swift in Sources */,
+				F90000000000000000000002 /* FoodSpeechMatcher.swift in Sources */,
 				9A0000000000000000000015 /* FoodBackup.swift in Sources */,
 				9A0000000000000000000016 /* FoodBackupRestore.swift in Sources */,
 				F70000000000000000000001 /* FoodCloudSync.swift in Sources */,
@@ -514,6 +527,8 @@
 				A00000000000000000000014 /* FoodEntryDraftStore.swift in Sources */,
 				A00000000000000000000015 /* FoodReminder.swift in Sources */,
 				F80000000000000000000002 /* FoodShortcuts.swift in Sources */,
+				F90000000000000000000006 /* FoodVoiceInput.swift in Sources */,
+				F90000000000000000000003 /* FoodSpeechMatcher.swift in Sources */,
 				A00000000000000000000017 /* FoodBackup.swift in Sources */,
 				A00000000000000000000019 /* FoodBackupRestore.swift in Sources */,
 				F70000000000000000000005 /* FoodCloudSync.swift in Sources */,
@@ -527,6 +542,7 @@
 			files = (
 				A0000000000000000000000F /* FoodLogLogicTests.swift in Sources */,
 				F80000000000000000000004 /* FoodShortcutsTests.swift in Sources */,
+				F90000000000000000000008 /* FoodSpeechMatcherTests.swift in Sources */,
 				A00000000000000000000016 /* FoodReminderTests.swift in Sources */,
 				F20000000000000000000001 /* FoodDraftAutosaveTests.swift in Sources */,
 				F30000000000000000000001 /* FoodCSVPerformanceTests.swift in Sources */,

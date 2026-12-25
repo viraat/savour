@@ -9,7 +9,8 @@ tag mapping is recorded in [release notes](RELEASE_NOTES.md#historical-tag-renum
 
 ## Unreleased
 
-No unreleased changes on main.
+- Added voice input to the food editor on iOS 26 or later. Speech is transcribed on the device
+  and matched to foods already in the journal; anything else is added as a new food.
 
 ## 0.7.2 — 2026-10-17
 
