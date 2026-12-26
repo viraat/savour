@@ -3,6 +3,21 @@
 Savour was previously named FoodLog. Historical releases below retain their
 original name; see [CHANGELOG.md](CHANGELOG.md) for the cumulative release history.
 
+## Savour 0.8.1
+
+Repository release · 26 December 2026 · app version 0.8.1, build 21
+
+A cleanup of the interface and its wording. No features were added or removed.
+
+- **Calmer screens.** Plain headings replace small capitals and icons, Overview is
+  a short list, and entry details are one card. Fasts uses the app's normal type.
+- **Plainer wording.** Backups, imports, errors, reminders and empty screens no
+  longer describe how the app works internally.
+- **Shorter iCloud sync page.** One switch, a short note and the last sync time.
+  A status appears only while syncing or when something needs attention.
+
+Verification: all 247 unit and UI tests passed on the iOS 27 simulator.
+
 ## Savour 0.8.0
 
 Repository release · 25 December 2026 · app version 0.8.0, build 20

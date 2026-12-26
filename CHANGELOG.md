@@ -9,6 +9,12 @@ tag mapping is recorded in [release notes](RELEASE_NOTES.md#historical-tag-renum
 
 ## Unreleased
 
+No unreleased changes on main.
+
+## 0.8.1 — 2026-12-26
+
+App version 0.8.1 · build 21 · repository tag `v0.8.1`
+
 - Section titles use sentence case instead of small capitals, without decorative icons. The
   repeated "Journal" and "Places" labels are gone.
 - Overview in Patterns is a short list instead of four tiles, and entry details are one card
