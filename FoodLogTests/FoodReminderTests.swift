@@ -33,7 +33,7 @@ final class FoodReminderTests: XCTestCase {
             XCTAssertNil(trigger?.dateComponents.year)
             XCTAssertEqual(trigger?.repeats, true)
             XCTAssertEqual(request.content.title, "Savour")
-            XCTAssertEqual(request.content.body, "A moment to note your meals.")
+            XCTAssertEqual(request.content.body, "Log your meals.")
             XCTAssertTrue(request.content.userInfo.isEmpty)
             XCTAssertTrue(request.content.attachments.isEmpty)
             XCTAssertNil(request.content.badge)

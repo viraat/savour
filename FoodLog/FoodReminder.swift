@@ -46,7 +46,7 @@ enum FoodReminderSchedule {
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
         let content = UNMutableNotificationContent()
         content.title = "Savour"
-        content.body = "A moment to note your meals."
+        content.body = "Log your meals."
         content.sound = .default
         // Never include journal/draft details, even when App Lock is disabled.
         return UNNotificationRequest(identifier: identifiers[slot], content: content, trigger: trigger)

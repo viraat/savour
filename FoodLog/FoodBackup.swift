@@ -112,7 +112,7 @@ enum SavourBackupError: LocalizedError {
     case missingCoordinator, unsupportedAttribute(String), invalidRelationship(String), archiveUnavailable, tooLarge
     var errorDescription: String? {
         switch self {
-        case .missingCoordinator: return "The journal store is unavailable."
+        case .missingCoordinator: return "Savour can’t open your journal."
         case let .unsupportedAttribute(name): return "The backup cannot safely export the field \(name). No partial backup was created."
         case let .invalidRelationship(name): return "The backup cannot safely export the relationship \(name). No partial backup was created."
         case .archiveUnavailable: return "The backup archive could not be created. Please try again."

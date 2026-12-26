@@ -201,14 +201,9 @@ struct AppLockView<Content: View>: View {
                 .frame(width: 76, height: 76)
                 .foodGlass(cornerRadius: 38)
 
-            VStack(spacing: 6) {
-                Text("Savour is locked")
-                    .font(.system(.title2, design: .rounded).weight(.bold))
-                    .foregroundColor(FoodTheme.ink)
-                Text("Unlock to view your journal.")
-                    .font(.system(.body, design: .rounded))
-                    .foregroundColor(FoodTheme.secondaryText)
-            }
+            Text("Savour is locked")
+                .font(.system(.title2, design: .rounded).weight(.bold))
+                .foregroundColor(FoodTheme.ink)
 
             if lifecycle.isAuthenticating {
                 ProgressView()

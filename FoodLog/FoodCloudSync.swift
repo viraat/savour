@@ -132,6 +132,11 @@ final class FoodCloudSyncMonitor: ObservableObject {
         }
     }
 
+    /// Nothing is running, waiting or wrong.
+    var isUpToDate: Bool {
+        accountStatus == .available && activeEvents.isEmpty && issue == nil && lastTransfer != nil
+    }
+
     var status: String {
         if !enabledForThisLaunch { return "Off" }
         if checkingAccount { return "Checking iCloud" }
@@ -143,14 +148,6 @@ final class FoodCloudSyncMonitor: ObservableObject {
             if issue != nil { return "Sync stopped" }
             return lastTransfer != nil ? "Synced" : "Waiting to sync"
         default: return "Waiting for iCloud"
-        }
-    }
-
-    var accountDescription: String {
-        switch accountStatus {
-        case .available: return "Signed in"
-        case .noAccount: return "Not signed in"
-        default: return "Unknown"
         }
     }
 }

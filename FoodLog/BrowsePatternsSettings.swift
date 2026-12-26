@@ -306,8 +306,7 @@ struct PatternsView: View {
     /// When: meal times by day, each meal's usual window, and the overnight gap.
     private var whenSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("WHEN", systemImage: "clock")
-                .sectionLabel()
+            Text("When").sectionTitle()
             // A week reads well as dots per day; longer ranges as a spread per meal.
             if range == .week {
                 FoodRhythmChart(points: insights.rhythm, days: insights.rhythmDays, calendar: calendar, height: 220)
@@ -412,8 +411,7 @@ struct PatternsView: View {
     private var eatingPlacesCard: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Label("EATING PLACES", systemImage: "map.fill")
-                    .sectionLabel()
+                Text("Eating places").sectionTitle()
                 Spacer()
                 if !mappedPlaces.isEmpty {
                     Text("\(mappedPlaces.count) \(mappedPlaces.count == 1 ? "place" : "places")")
@@ -446,7 +444,7 @@ struct PatternsView: View {
     private func backfillOlderPlaces() async {
         guard !isBackfillingPlaces else { return }
         guard let coordinator = context.persistentStoreCoordinator else {
-            backfillMessage = "The journal store is unavailable."
+            backfillMessage = "Savour can’t open your journal."
             return
         }
 
@@ -549,8 +547,7 @@ struct PatternsView: View {
         } label: {
             VStack(alignment: .leading, spacing: 13) {
                 HStack {
-                    Label("PEOPLE", systemImage: "person.2.fill")
-                        .sectionLabel()
+                    Text("People").sectionTitle()
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.bold))
@@ -589,8 +586,8 @@ struct PatternsView: View {
                 .font(.system(size: 28))
                 .foregroundStyle(FoodTheme.secondaryText)
             Text(entriesWithoutCoordinates.isEmpty
-                 ? "Places selected from MapKit will appear here."
-                 : "Older places can be located for this map.")
+                 ? "Places you choose from search will appear here."
+                 : "Your older places aren’t on the map yet.")
                 .font(.system(.subheadline, design: .rounded).weight(.medium))
                 .foregroundStyle(FoodTheme.secondaryText)
                 .multilineTextAlignment(.center)
@@ -624,8 +621,9 @@ struct PatternsView: View {
     }
 
     private var detailRangeLabel: some View {
-        Text(range.label.uppercased())
-            .sectionLabel()
+        Text(range == .all ? "All entries" : "Last \(range.label)")
+            .font(.system(.subheadline, design: .rounded))
+            .foregroundStyle(FoodTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -643,16 +641,21 @@ struct PatternsView: View {
 
     private var overviewDetail: some View {
         VStack(alignment: .leading, spacing: 18) {
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                expandedMetric(value: selectedEntries.count, label: "Entries", symbol: "square.and.pencil")
-                expandedMetric(value: daysRepresented, label: "Days", symbol: "calendar")
-                expandedMetric(value: peopleCounts.count, label: "People", symbol: "person.2.fill")
-                expandedMetric(value: insights.distinctFoods, label: "Different foods", symbol: "fork.knife")
+            VStack(spacing: 12) {
+                overviewRow("Entries", value: selectedEntries.count)
+                Divider()
+                overviewRow("Days", value: daysRepresented)
+                Divider()
+                overviewRow("People", value: peopleCounts.count)
+                Divider()
+                overviewRow("Different foods", value: insights.distinctFoods)
             }
+            .padding(17)
+            .foodPanel(cornerRadius: 20)
 
             if !dailyCounts.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("DAYS WITH ENTRIES").sectionLabel()
+                    Text("Days with entries").sectionTitle()
                     ForEach(dailyCounts, id: \.0) { day, count in
                         HStack(spacing: 12) {
                             Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
@@ -676,19 +679,17 @@ struct PatternsView: View {
         }
     }
 
-    private func expandedMetric(value: Int, label: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Image(systemName: symbol)
-                .foregroundStyle(accentColor)
-            Text("\(value)")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
+    private func overviewRow(_ label: String, value: Int) -> some View {
+        HStack {
             Text(label)
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                .foregroundStyle(FoodTheme.secondaryText)
+                .font(.system(.body, design: .rounded))
+            Spacer()
+            Text("\(value)")
+                .font(.system(.body, design: .rounded).weight(.bold))
+                .monospacedDigit()
         }
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
-        .padding(16)
-        .foodPanel(cornerRadius: 20)
+        .foregroundStyle(FoodTheme.ink)
+        .accessibilityElement(children: .combine)
     }
 
     private var placesDetail: some View {
@@ -703,7 +704,6 @@ struct PatternsView: View {
                     .foodPanel(cornerRadius: 20)
 
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("PLACES").sectionLabel()
                     ForEach(mappedPlaces) { point in
                         HStack(spacing: 12) {
                             Image(systemName: "mappin.circle.fill")
@@ -1087,15 +1087,15 @@ private struct SavourBackupRestorePreviewView: View {
                     LabeledContent("Created") { Text(preview.exportedAt, format: .dateTime.year().month().day().hour().minute()) }
                 }
                 Section("To restore") {
-                    count("Food entries", entity: "FoodEntry")
-                    count("People records", entity: "FoodEntryCompanion")
+                    count("Entries", entity: "FoodEntry")
+                    count("People in entries", entity: "FoodEntryCompanion")
                     LabeledContent("Photos", value: "\(preview.counts.newPhotos)")
                 }
                 Section {
-                    LabeledContent("Identical records", value: "\(preview.counts.totalIdentical)")
-                    LabeledContent("Conflicting records", value: "\(preview.counts.totalConflicts)")
+                    LabeledContent("Already in Savour", value: "\(preview.counts.totalIdentical)")
+                    LabeledContent("Different in Savour", value: "\(preview.counts.totalConflicts)")
                 } footer: {
-                    Text("Restore adds missing records. Identical records are skipped. Existing entries and their linked people are left unchanged if any part differs. Automatic fasts are recalculated from meal times.")
+                    Text("Restoring only adds what’s missing. Anything that’s different in Savour stays as it is.")
                 }
                 Section {
                     Button {
@@ -1399,7 +1399,7 @@ private struct FoodLogDataSettingsView: View {
             } header: {
                 Text("Full backup").foregroundStyle(FoodTheme.secondaryText)
             } footer: {
-                Text("Full backups include photos, places and people. Fasts are recalculated from meal times. Backups aren't encrypted; store them somewhere private.")
+                Text("Full backups include photos, places and people. Backups aren't encrypted; store them somewhere private.")
                     .foregroundStyle(FoodTheme.secondaryText)
             }
 
@@ -1477,8 +1477,8 @@ private struct FoodLogDataSettingsView: View {
                     do { try PersistenceController.migrateLegacyEntries(in: context) }
                     catch { NSLog("Savour could not repair restored entries: %@", error.localizedDescription) }
                     let meals = counts.added["FoodEntry", default: 0]
-                    let people = counts.added["FoodEntryCompanion", default: 0]
-                    backupMessage = "Restored \(meals) food entries, \(people) people records and \(counts.newPhotos) photos. \(counts.totalIdentical) identical records skipped; \(counts.totalConflicts) conflicting records left unchanged."
+                    backupMessage = "Restored \(meals) \(meals == 1 ? "entry" : "entries") and \(counts.newPhotos) \(counts.newPhotos == 1 ? "photo" : "photos")."
+                        + (counts.totalConflicts > 0 ? " Anything that was different in Savour stayed as it was." : "")
                 }
             }
         }
@@ -1504,14 +1504,14 @@ private struct FoodLogDataSettingsView: View {
             Button("Erase all", role: .destructive, action: eraseAll)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes food entries but keeps fasting records and their times. If iCloud sync is enabled, deletion also syncs to your other devices. Export first if you want a food-entry backup.")
+            Text("This deletes all your entries, and also deletes them from your other devices if iCloud sync is on. Older fasts are kept. Export a backup first if you want a copy.")
         }
     }
 
     private func exportCSV() {
         guard !backupBusy else { return }
         guard let coordinator = context.persistentStoreCoordinator else {
-            csvExportMessage = "The journal store is unavailable."
+            csvExportMessage = "Savour can’t open your journal."
             return
         }
         isExportingCSV = true
@@ -1556,7 +1556,7 @@ private struct FoodLogDataSettingsView: View {
     private func previewCSVImport(_ url: URL) {
         guard !backupBusy else { return }
         guard let coordinator = context.persistentStoreCoordinator else {
-            importMessage = "Could not preview the CSV: The journal store is unavailable."
+            importMessage = "Savour can’t open your journal."
             return
         }
         let hasAccess = url.startAccessingSecurityScopedResource()
@@ -1893,18 +1893,18 @@ private struct FoodLogCSVImportPreviewView: View {
             List {
                 Section {
                     Text("\(preview.importableCount) to import · \(preview.duplicateCount) duplicates · \(preview.issues.count) errors")
-                    Text("Review \(preview.fileName) before adding entries to your journal.")
+                    Text(preview.fileName)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if preview.isLegacyFormat {
-                        Text("Older CSV files store people as one text field. Names containing commas may be split into separate people.")
+                        Text("This is an older export. A name with a comma in it may be split into two people.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 if !preview.issues.isEmpty {
-                    Section("Validation errors · skipped") {
+                    Section("Skipped rows") {
                         ForEach(preview.issues) { issue in
                             Text(issue.message)
                                 .foregroundStyle(.red)
@@ -1935,11 +1935,6 @@ private struct FoodLogCSVImportPreviewView: View {
                     }
                 }
 
-                Section {
-                    Text("CSV exports do not contain photos.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
             }
             .navigationTitle("Import preview")
             .navigationBarTitleDisplayMode(.inline)

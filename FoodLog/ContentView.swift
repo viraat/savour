@@ -57,7 +57,7 @@ struct StoreLoadErrorView: View {
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .foregroundStyle(FoodTheme.ink)
                     .multilineTextAlignment(.center)
-                Text("Savour could not load its local database. Your saved data was not erased. Check that your device has free storage, then try again or restart Savour.")
+                Text("Your saved data was not erased. Check that your device has free storage, then try again or restart Savour.")
                     .font(.system(.body, design: .rounded))
                     .foregroundStyle(FoodTheme.secondaryText)
                     .multilineTextAlignment(.center)
