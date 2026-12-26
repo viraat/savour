@@ -303,7 +303,7 @@ private struct FastingMonthCalendar: View {
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("More opaque dates indicate longer fasts")
+        .accessibilityLabel("Dates with a stronger color are longer fasts")
     }
 
     private var goalLegend: some View {
@@ -369,7 +369,7 @@ enum FastingError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .datesOutOfOrder: return "The end time must be after the start time."
-        case .overlapsExisting: return "These times overlap another fast. Adjust the times or edit that record."
+        case .overlapsExisting: return "These times overlap another fast. Adjust the times or edit that fast."
         case .missingStart: return "Choose a start time."
         }
     }
@@ -552,7 +552,8 @@ private struct FastHistoryRow: View {
             Text(durationText).frame(width: 76, alignment: .leading)
             Spacer(minLength: 0)
             Text(detail)
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(.caption, design: .rounded))
+                .monospacedDigit()
                 .foregroundStyle(FoodTheme.secondaryText)
                 .fixedSize()
         }
@@ -566,7 +567,8 @@ private struct FastHistoryRow: View {
                 Text(durationText)
             }
             Text(detail)
-                .font(.system(.subheadline, design: .monospaced))
+                .font(.system(.subheadline, design: .rounded))
+                .monospacedDigit()
                 .foregroundStyle(FoodTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -707,7 +709,10 @@ struct FastSessionsView: View {
                     Text("Log meals on consecutive days to see your fasting times.").font(.subheadline)
                 }
                 .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
                 .foregroundStyle(FoodTheme.secondaryText)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             Section {
                 if let summary = averageSummary {
@@ -721,7 +726,7 @@ struct FastSessionsView: View {
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityAddTraits(.isHeader)
-                        .accessibilityLabel("Average fast estimate, \(FastTimeText.duration(summary.averageDuration)), \(averageDetail(count: summary.count).lowercased()), independent of the displayed calendar month")
+                        .accessibilityLabel("Average fast estimate, \(FastTimeText.duration(summary.averageDuration)), \(averageDetail(count: summary.count).lowercased())")
                         .accessibilityIdentifier("fasting-history-average")
                         .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
                         .listRowBackground(Color.clear)
@@ -762,15 +767,19 @@ struct FastSessionsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
-            } footer: {
-                Text("Estimates use logged meals and exclude drinks. Completed fasts span consecutive days; the average covers \(averageWindow.phrase), whichever month is shown. Change the period in Settings.")
-                    .font(.caption)
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    .fixedSize(horizontal: false, vertical: true)
+                if !estimates.isEmpty {
+                    Text("Based on the meals you log, not counting drinks. Change the average period in Settings.")
+                        .font(.caption)
+                        .foregroundStyle(FoodTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 32, bottom: 12, trailing: 32))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             }
             .listSectionSeparator(.hidden, edges: .bottom)
             if !sessions.isEmpty {
-                Section("Previously saved fasting records") {
+                Section("Older fasts") {
                     ForEach(sessions, id: \.objectID) { session in
                         Button { editingSession = session } label: {
                             VStack(alignment: .leading, spacing: 5) {
@@ -842,7 +851,7 @@ struct FastSessionsView: View {
                 deletingSession = nil
             }
             Button("Cancel", role: .cancel) { deletingSession = nil }
-        } message: { Text("This removes only the fasting record.") }
+        } message: { Text("Your meals stay in the journal.") }
         .alert("Fast could not be deleted", isPresented: Binding(
             get: { message != nil }, set: { if !$0 { message = nil } }
         )) { Button("OK") { message = nil } } message: { Text(message ?? "") }

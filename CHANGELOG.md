@@ -9,7 +9,15 @@ tag mapping is recorded in [release notes](RELEASE_NOTES.md#historical-tag-renum
 
 ## Unreleased
 
-No unreleased changes on main.
+- Section titles use sentence case instead of small capitals, without decorative icons. The
+  repeated "Journal" and "Places" labels are gone.
+- Overview in Patterns is a short list instead of four tiles, and entry details are one card
+  instead of cards inside a card.
+- Fasts uses the app's normal type for times and shorter explanations.
+- The contact suggestions button disappears once suggestions are on.
+- Plainer wording for backups, imports, errors, reminders and empty screens.
+- The iCloud sync page is one switch and a short note. Status appears only while syncing or when
+  something needs attention; the account row is gone.
 
 ## 0.8.0 — 2026-12-25
 

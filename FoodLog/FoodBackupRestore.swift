@@ -160,7 +160,7 @@ enum SavourBackupRestorer {
         // Foundation's directory upload ZIP has a single root directory.
         let root = SavourBackupExporter.format + "/"
         guard let manifestEntry = files[root + "manifest.json"], manifestEntry.type == .file else {
-            throw invalid("a SavourBackup-v1 manifest is missing")
+            throw invalid("it isn’t a Savour backup")
         }
         let data = try extract(manifestEntry, from: archive, maximum: maximumManifestBytes)
         let decoder = JSONDecoder()
@@ -225,13 +225,13 @@ enum SavourBackupRestorer {
               manifest.entities.count <= model.entities.count,
               Set(manifest.entities.map(\.name)).count == manifest.entities.count,
               manifest.entities.reduce(0, { $0 + $1.objects.count }) <= maximumObjects else {
-            throw invalid("the backup format or version is unsupported")
+            throw invalid("it was made by a different version of Savour")
         }
         var allRecords: [String: (String, SavourBackupManifest.Object)] = [:]
         var entities: [SavourBackupManifest.Entity] = []
         let knownModels = historicalModels() + [model]
         for entity in manifest.entities {
-            guard entity.name != "FastSession" else { throw invalid("this backup contains fasting records, which are not supported by meal backups") }
+            guard entity.name != "FastSession" else { throw invalid("it contains older fasts, which can’t be restored") }
             guard let schema = model.entitiesByName[entity.name], !schema.isAbstract else { throw invalid("an unknown entity was found") }
             // Do not accept a fabricated, truncated schema which could hide
             // missing fields as a supposed older model version.

@@ -97,11 +97,10 @@ struct JournalView: View {
                 } else if filteredEntries.isEmpty {
                     noResultsState
                 } else {
-                    HStack {
-                        Text(isFiltering ? "RESULTS" : "JOURNAL")
-                            .sectionLabel()
-                        Spacer()
-                        if isFiltering {
+                    if isFiltering {
+                        HStack {
+                            Text("Results").sectionTitle()
+                            Spacer()
                             Text("\(filteredEntries.count)")
                                 .font(.system(.subheadline, design: .rounded).weight(.semibold))
                                 .foregroundColor(FoodTheme.secondaryText)
@@ -173,7 +172,7 @@ struct JournalView: View {
             }
             Button("Cancel", role: .cancel) { entryToDelete = nil }
         } message: {
-            Text("This only removes the record from your journal.")
+            Text("This cannot be undone.")
         }
         .alert("Entry could not be deleted", isPresented: Binding(
             get: { fastingMessage != nil }, set: { if !$0 { fastingMessage = nil } }
@@ -185,8 +184,7 @@ struct JournalView: View {
     private func weeklySummary(onSelectDay: @escaping (Date) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("THIS WEEK")
-                    .sectionLabel()
+                Text("This week").sectionTitle()
                 Spacer()
                 Text("\(thisWeek.count) \(thisWeek.count == 1 ? "meal" : "meals")")
                     .font(.system(.subheadline, design: .rounded).weight(.semibold))
@@ -331,9 +329,9 @@ struct EntryRow: View {
 }
 
 extension View {
-    func sectionLabel() -> some View {
-        font(.system(.caption, design: .rounded).weight(.bold))
-            .tracking(0.8)
+    func sectionTitle() -> some View {
+        font(.system(.headline, design: .rounded))
             .foregroundColor(FoodTheme.ink)
+            .accessibilityAddTraits(.isHeader)
     }
 }

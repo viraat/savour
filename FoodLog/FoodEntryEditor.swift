@@ -590,9 +590,9 @@ struct FoodEntryEditor: View {
                 voiceCaption(voiceSummary(result))
             }
         case .starting: voiceCaption("Starting…")
-        case .downloading: voiceCaption("Downloading speech recognition for your language. This only happens once.")
+        case .downloading: voiceCaption("Downloading your language. This can take a minute.")
         case .listening: voiceCaption(voice.transcript.isEmpty ? "Listening. Say what you ate." : voice.transcript)
-        case .matching: voiceCaption("Matching your foods…")
+        case .matching: voiceCaption("Adding your foods…")
         }
     }
 
@@ -767,25 +767,23 @@ struct FoodEntryEditor: View {
 
     private var optionalDetails: some View {
         DisclosureGroup(isExpanded: $detailsExpanded) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 locationField
+                Divider()
                 contactsField
-
+                Divider()
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "note.text")
                         .foregroundColor(FoodTheme.secondaryText)
                         .frame(width: 24)
                         .padding(.top, 3)
-                    TextField("Anything you want to remember", text: $note, axis: .vertical)
+                    TextField("Note", text: $note, axis: .vertical)
                         .lineLimit(2 ... 5)
                         .focused($focusedField, equals: .note)
                 }
                 .font(.system(.body, design: .rounded))
-                .padding(14)
-                .foodPanel(cornerRadius: 14)
 
                 photoSection
-
             }
             .padding(.top, 14)
         } label: {
@@ -900,26 +898,26 @@ struct FoodEntryEditor: View {
                         .onSubmit(addTypedCompanion)
                 }
 
-                Button {
-                    contactsSearch.setEnabled(true, query: companionQuery)
-                } label: {
-                    Group {
-                        if contactsSearch.isLoading {
-                            ProgressView()
-                        } else {
-                            Image(systemName: contactsSearch.isEnabled ? "person.crop.circle.fill" : "person.crop.circle")
+                // Only offered while there is something to turn on.
+                if contactsSearch.isLoading || !contactsSearch.isEnabled {
+                    Button {
+                        contactsSearch.setEnabled(true, query: companionQuery)
+                    } label: {
+                        Group {
+                            if contactsSearch.isLoading {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "person.crop.circle")
+                            }
                         }
+                        .foregroundColor(FoodTheme.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .background(FoodTheme.field, in: Circle())
                     }
-                    .foregroundColor(contactsSearch.isEnabled ? FoodTheme.onInk : FoodTheme.secondaryText)
-                    .frame(width: 44, height: 44)
-                    .background(contactsSearch.isEnabled ? FoodTheme.ink : FoodTheme.field, in: Circle())
+                    .disabled(contactsSearch.isLoading)
+                    .accessibilityLabel("Enable contact suggestions")
                 }
-                .disabled(contactsSearch.isEnabled || contactsSearch.isLoading)
-                .accessibilityLabel(contactsSearch.isEnabled ? "Contact suggestions enabled" : "Enable contact suggestions")
-                .accessibilityAddTraits(contactsSearch.isEnabled ? .isSelected : [])
             }
-            .padding(14)
-            .foodPanel(cornerRadius: 14)
 
             if !selectedCompanions.isEmpty || !frequentPeople.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1102,8 +1100,6 @@ struct FoodEntryEditor: View {
                 .accessibilityLabel(locationSearch.isEnabled ? "Disable location suggestions" : "Enable location suggestions")
                 .accessibilityAddTraits(locationSearch.isEnabled ? .isSelected : [])
             }
-            .padding(14)
-            .foodPanel(cornerRadius: 14)
 
             if !frequentPlaces.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {

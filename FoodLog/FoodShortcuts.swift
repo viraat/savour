@@ -162,8 +162,6 @@ struct FoodShortcutsSettingsView: View {
                 Text("Expand the action to set a date, meal type, place, companions, or note. Leave the date empty to use the time the shortcut runs.")
             } header: {
                 Text("Build your own shortcut")
-            } footer: {
-                Text("Shortcut entries appear in your journal. Any unfinished draft is kept separately.")
             }
         }
         .formStyle(.grouped)
